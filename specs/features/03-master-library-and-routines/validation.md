@@ -111,6 +111,14 @@ Cuando el padre selecciona "🔘 Omitir duplicado (Recomendado)"
 Entonces no se crea una segunda tarjeta idéntica en la jornada de hoy.
 ```
 
+### Escenario: Programación Lunes a Viernes y diálogo contextual de pausa [REQ-LIB-005] [REQ-LIB-008] (`TASK-LIB-05`)
+```gherkin
+Dado que el padre selecciona la tarea maestra "Hacer mochila escolar"
+Cuando abre "AssignMasterTaskModal" y selecciona la modalidad "Lunes a Viernes (weekdays)" para Mateo
+Entonces el sistema guarda "scheduleType: weekdays" en la biblioteca
+Y al abrir "UnassignOrPauseModal" para esa asignación se muestran las opciones contextuales de hoy, pausa temporal y desasignación permanente.
+```
+
 ### Escenario: Expiración dinámica de pausa temporal [REQ-LIB-008]
 ```gherkin
 Dado que una tarea fue pausada hasta una fecha ya vencida respecto a hoy

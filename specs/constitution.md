@@ -1,14 +1,22 @@
 # Constitución del Sistema: KidsTaskApp
 
-> **Versión:** 1.0.0  
+> **Versión:** 1.1.0  
 > **Metodología SDD:** Spec-Anchored (Especificación Anclada y Sincronización Continua)  
-> **Última Actualización:** 2026-08-28  
+> **Última Actualización:** 2026-11-14  
 
 ---
 
-## 1. Propósito y Misión del Sistema
+## 1. Planteamiento del Problema, Propósito y Misión
 
-**KidsTaskApp** es una aplicación progresiva (PWA / Móvil / Web) diseñada para transformar la dinámica familiar del hogar, fomentando la autonomía, responsabilidad y hábitos positivos en los niños mediante una experiencia de gamificación lúdica y clara, combinada con un centro de control parental robusto, auditable y con capacidad de corrección retroactiva.
+### Planteamiento del Problema
+En los hogares con niños de 5 a 14 años, la gestión diaria de hábitos y responsabilidades suele generar fricción constante: listas en papel que se pierden, discusiones sobre si una tarea se aprobó o no, y falta de trazabilidad cuando los padres olvidan validar una jornada antes de dormir.
+
+### Propósito y Misión
+**KidsTaskApp** es una aplicación web progresiva (PWA Local-First en v1.0) diseñada para fomentar la autonomía, responsabilidad y hábitos positivos en los niños mediante gamificación clara, combinada con un panel parental auditable y con corrección retroactiva justa.
+
+### Metas y No-Metas (v1.0)
+- **Metas:** Operación 100% offline en dispositivo compartido (`localStorage` + Service Worker), separación UX de roles mediante PIN parental, ledger auditable de puntos y corrección retroactiva que proteja la motivación infantil.
+- **No-Metas (v1.0):** Sincronización multi-dispositivo en la nube (diferida a **Hoja de Ruta v2.0** con Firestore), pasarelas de pago con dinero real, asistentes de voz externos o mensajería abierta.
 
 ---
 
@@ -40,12 +48,12 @@ El proyecto opera bajo el paradigma **Spec-Anchored**:
 
 ### Tenet 2: Desacoplamiento entre Catálogo Maestro y Operativa Diaria
 - El **Banco de Tareas Maestras** y las **Plantillas de Rutinas** residen en la Biblioteca Familiar como modelos reusables.
-- Las **Asignaciones Diarias** (`dailyAssignments`) son instancias independientes y fechadas (`YYYY-MM-DD`). Modificar una tarea en el día de un niño no corrompe la plantilla maestra en la biblioteca, y viceversa.
+- Las **Asignaciones Diarias** (`todayAssignments` para el día activo y `calendarHistory` para días archivados) son instancias independientes y fechadas (`YYYY-MM-DD`). Modificar una tarea en el día de un niño no corrompe la plantilla maestra en la biblioteca, y viceversa.
 
-### Tenet 3: Trazabilidad y Ledger Inmutable de Puntos
-- El saldo de puntos de cada niño es el resultado de un libro de transacciones (`transactions`).
-- Los puntos nunca se modifican por asignación directa sin un registro histórico (`task_reward`, `bonus`, `penalty`, `reward_redemption`, `refund_reversal`).
-- Cualquier corrección retroactiva en el calendario genera un asiento contable compensatorio (`refund_reversal` o ajuste auditado).
+### Tenet 3: Trazabilidad y Ledger Append-Only de Puntos
+- El saldo de puntos de cada niño (`currentPoints` y `totalPointsEarned`) se proyecta de forma determinística a partir de un libro de transacciones (`transactions`, modelo híbrido: ledger como fuente de verdad + proyección materializada).
+- Los puntos nunca se modifican sin un registro histórico (`task_reward`, `bonus`, `penalty`, `reward_redemption`, `refund_reversal`, `retroactive_adjustment`, `points_expiration`).
+- Cualquier corrección retroactiva en el calendario genera un asiento contable compensatorio auditable, respetando el piso mínimo de `0` puntos (cero deuda retroactiva) y acreditando el esfuerzo en validaciones olvidadas (**Bono de Justicia**).
 
 ### Tenet 4: Guía Secuencial con Flexibilidad de Ejecución (Completitud No Lineal)
 - La lista de tareas se presenta ordenada cronológicamente (`orderIndex`) como una guía visual estructurada orientada por los padres (1° Cama, 2° Desayuno, 3° Deberes, etc.).
@@ -65,13 +73,22 @@ El proyecto opera bajo el paradigma **Spec-Anchored**:
 - Ficha de control diario por hijo con reordenamiento secuencial interactivo y notas explicativas desplegables.
 - Centro de aprobaciones dedicado para tareas enviadas y canjes de premios pendientes.
 - Biblioteca maestra de tareas y constructor de rutinas con reutilización, orden secuencial y prevención inteligente de duplicados.
-- Motor de programación temporal (Hoy, Diaria continua, Días semanales fijos, Fecha puntual, Rango de fechas).
+- Motor de programación temporal de 6 modalidades (`Hoy`, `Diaria`, `Lunes a Viernes`, `Días semanales fijos`, `Fecha puntual`, `Rango de fechas`).
 - Calendario parental interactivo con mapa de calor y poder de corrección retroactiva (validar pasadas, revocar aprobaciones, reembolsar canjes).
 - Tienda de premios con configuración de equivalencia en puntos y sistema de bloqueo temporal con temporizador.
 - Calendario infantil gamificado de logros (solo lectura).
 - Gestión multi-tutor y multi-hijo con configuración de reglas de puntos (acumulativo, diario, semanal).
 
 ### ❌ Fuera del Alcance (Out of Scope para v1.0):
+- Sincronización multi-dispositivo en la nube / Firestore (planificada para **v2.0**).
 - Integración con pasarelas de pago bancarias o dinero real.
 - Conexión con asistentes de voz externos (Alexa/Google Home).
 - Chat de mensajería instantánea abierta entre dispositivos.
+
+---
+
+## 5. Arquitectura Propuesta, Alternativas y Límites (v1.0)
+
+- **Arquitectura v1.0:** SPA React + Vite con estado en `AppContext`, persistencia inmediata en `localStorage` y soporte PWA Offline mediante Service Worker (`vite-plugin-pwa`).
+- **Alternativa Descartada para v1.0:** Backend Firestore en tiempo real (añade complejidad de cuentas, reglas de red y latencia innecesarias para un hogar con dispositivo compartido en v1.0).
+- **Límite de Confianza:** En v1.0 (sin servidor), la barrera PIN + WebAuthn protege el dispositivo compartido frente a manipulación casual desde la UI; la seguridad criptográfica resistente a inspección de DevTools corresponde a v2.0 con backend.

@@ -5,27 +5,30 @@
 
 ---
 
-## 1. Arquitectura y Componentes Clave
+## 1. Target Scope & File Boundary
 
-- **Componentes:**
-  - `src/components/Kid/KidDashboard.jsx`: Vista principal del niño con tareas ordenadas por `orderIndex`, botón `"¡Ya la hice! 🚀"` y desplegables de notas.
-  - `src/components/Parent/ChildDailyControlView.jsx`: Ficha de control diario del hijo con reordenamiento mediante Drag & Drop / botones de flecha, edición rápida y eliminación.
-  - `src/components/Parent/ApprovalsHub.jsx`: Centro de validación dedicado para solicitudes de tareas y canjes con aprobación masiva en 1-clic.
-- **Hooks y Utilidades:**
-  - `reorderTasks(childId, date, sourceIndex, destIndex)` en `AppContext.jsx`.
-  - `requestTaskApproval(taskId)` / `approveTask(taskId)` / `rejectTask(taskId)`.
+- **Modify:**
+  - `src/context/AppContext.jsx`: `moveTaskOrder`, `reorderTasks`, `markTaskAsRequestedByKid`, `approveTask`, `approveAllPendingTasks`, `rejectTask`, `editDailyTask`, `removeTaskFromDay` (normalizando `orderIndex` base-1 y preservando `masterTaskId`).
+  - `src/components/Kid/KidDashboard.jsx`: Ordenación por `orderIndex`, botón `"¡Ya la hice! 🚀"`, notas desplegables (`note`) y etiqueta `"Marcado por Padres 👨‍👩‍👦"`.
+  - `src/components/Parent/ChildDailyControlView.jsx`: Drag & Drop nativo + flechas ▲/▼, edición puntual inline (`title`, `points`, `note`), eliminación y notas.
+  - `src/components/Parent/ApprovalsHub.jsx`: Aprobación individual, rechazo y aprobación masiva `"Aprobar Todas"`.
+  - `src/test/features/02-daily-task-management.test.jsx`.
 
 ---
 
 ## 2. Checklist de Tareas Atómicas
 
-- [x] `TASK-TASK-01`: Modelar las entidades `dailyAssignments` con atributos `orderIndex`, `approvalMode`, `instanceTag`, `description` y `status`.
-- [x] `TASK-TASK-02`: Implementar renderizado secuencial de tareas en `KidDashboard.jsx` respetando `orderIndex`.
-- [x] `TASK-TASK-03`: Añadir botón desplegable de instrucciones/notas `[ ℹ️ Ver detalle / nota ▾ ]` en `KidDashboard.jsx` y `ChildDailyControlView.jsx`.
-- [x] `TASK-TASK-04`: Desarrollar mecanismo de reordenamiento de tareas (Drag & Drop y botones de flecha ▲/▼) en `ChildDailyControlView.jsx`.
-- [x] `TASK-TASK-05`: Implementar flujo de solicitud infantil `"¡Ya la hice! 🚀"` con cambio de estado a `requested`.
-- [x] `TASK-TASK-06`: Construir `ApprovalsHub.jsx` con tarjetas de aprobación individual y botón global `"Aprobar Todas las Tareas (X) 🚀"`.
-- [x] `TASK-TASK-07`: Integrar emisión de transacciones contables `task_reward` al aprobar tareas con disparo de confeti reactivo.
-- [x] `TASK-TASK-08`: Añadir controles de edición puntual y borrado de tareas del día en `ChildDailyControlView.jsx`.
-- [x] `TASK-TASK-09`: Crear suite de pruebas de integración para el ciclo de vida completo de tareas y reordenamiento.
-- [x] `TASK-TASK-10`: Normalizar de forma continua `orderIndex` tras eliminaciones/inserciones y garantizar la preservación de `masterTaskId` en todas las tareas asignadas.
+- [x] `TASK-TASK-01`: Modelar `todayAssignments` con `orderIndex` (base-1), `approvalMode`, `instanceTag`, `note` y `status`. (`[REQ-TASK-001]`, `[REQ-TASK-012]`)
+- [x] `TASK-TASK-02`: Renderizar tareas ordenadas por `orderIndex` y notas desplegables en `KidDashboard.jsx` y `ChildDailyControlView.jsx`. (`[REQ-TASK-001]`, `[REQ-TASK-003]`, `[REQ-TASK-011]`)
+- [x] `TASK-TASK-03`: Implementar Drag & Drop en `ChildDailyControlView.jsx` junto con flechas ▲/▼ conectadas a `reorderTasks` / `moveTaskOrder` en `AppContext.jsx`. (`[REQ-TASK-002]`)
+- [x] `TASK-TASK-04`: Implementar solicitud infantil `markTaskAsRequestedByKid` y bloqueo de tareas `parent_only` en `KidDashboard.jsx`. (`[REQ-TASK-004]`, `[REQ-TASK-007]`)
+- [x] `TASK-TASK-05`: Construir `ApprovalsHub.jsx` con aprobación individual (`approveTask`), rechazo (`rejectTask`) y aprobación masiva (`approveAllPendingTasks`). (`[REQ-TASK-005]`, `[REQ-TASK-006]`, `[REQ-TASK-008]`)
+- [x] `TASK-TASK-06`: Añadir edición puntual de tarea del día (`editDailyTask`: título, puntos, nota) sin alterar `masterTasks` en `ChildDailyControlView.jsx`. (`[REQ-TASK-009]`)
+- [x] `TASK-TASK-07`: Normalizar `orderIndex` (`1, 2, 3, ...`) al eliminar tareas y preservar `masterTaskId`. (`[REQ-TASK-010]`, `[REQ-TASK-012]`)
+- [x] `TASK-TASK-08`: Actualizar `src/test/features/02-daily-task-management.test.jsx` eliminando guardas no-op/tautologías y cubriendo `REQ-TASK-006`, `REQ-TASK-007`, `REQ-TASK-009` y Drag & Drop. (`[REQ-TASK-001]`..`[REQ-TASK-012]`)
+
+---
+
+## 3. Test Plan
+
+- Ejecutar `npm.cmd test -- src/test/features/02-daily-task-management.test.jsx` verificando solicitud infantil, aprobación/rechazo, aprobación masiva real, tareas `parent_only`, reordenamiento, edición puntual sin mutar catálogo maestro y normalización `orderIndex`.

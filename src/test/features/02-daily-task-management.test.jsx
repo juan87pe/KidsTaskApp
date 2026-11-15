@@ -44,10 +44,13 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
   });
 
   it('Escenario 2: Padre aprueba tarea en 1-clic y se acreditan los puntos en ledger [REQ-TASK-005]', async () => {
-    // Componente wrapper para inspeccionar estado del ledger
+    // Componente wrapper para inspeccionar estado del ledger y activar modo padres
     let appContextValue;
     const TestConsumer = () => {
       appContextValue = useApp();
+      React.useEffect(() => {
+        appContextValue.setActiveRole('parent');
+      }, []);
       return <ApprovalsHub />;
     };
 
@@ -56,6 +59,10 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
         <TestConsumer />
       </AppProvider>
     );
+
+    await waitFor(() => {
+      expect(appContextValue.activeRole).toBe('parent');
+    });
 
     // Obtener saldo inicial de Mateo
     const mateoInitial = appContextValue.data.children.find(c => c.id === 'child-mateo');
@@ -72,22 +79,37 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
 
       // Verificar que se emitió una transacción de tipo "task_reward" en el ledger
       const txs = appContextValue.data.transactions || [];
-      const taskTx = txs.find(t => t.type === 'task_reward' && t.childId === 'child-mateo');
+      const taskTx = txs.find(t => t.type === 'task_reward' && t.childId === 'child-mateo' && t.reason.includes('Lavarse'));
       expect(taskTx).toBeDefined();
       expect(taskTx.points).toBeGreaterThan(0);
     });
   });
 
   it('Escenario 3: Reordenamiento secuencial de tareas por los padres [REQ-TASK-001] [REQ-TASK-002]', async () => {
-    render(
-      <AppProvider>
+    let appContextValue;
+    const ParentControlWrapper = () => {
+      appContextValue = useApp();
+      React.useEffect(() => {
+        appContextValue.setActiveRole('parent');
+      }, []);
+      return (
         <ChildDailyControlView
           onOpenInjectRoutine={() => {}}
           onOpenQuickTask={() => {}}
           onOpenAssignMaster={() => {}}
         />
+      );
+    };
+
+    render(
+      <AppProvider>
+        <ParentControlWrapper />
       </AppProvider>
     );
+
+    await waitFor(() => {
+      expect(appContextValue.activeRole).toBe('parent');
+    });
 
     // Verificar que existen tareas asignadas para Mateo
     expect(screen.getByText(/Secuencia Diaria de Tareas/i)).toBeInTheDocument();
@@ -136,9 +158,20 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
   });
 
   it('Escenario 5: Aprobación masiva de tareas pendientes [REQ-TASK-008]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      todayAssignments: INITIAL_DATA.todayAssignments.map((a, idx) =>
+        idx < 2 ? { ...a, status: 'requested' } : a
+      )
+    }));
+
     let appContextValue;
     const TestConsumer = () => {
       appContextValue = useApp();
+      React.useEffect(() => {
+        appContextValue.setActiveRole('parent');
+      }, []);
       return <ApprovalsHub />;
     };
 
@@ -148,17 +181,19 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
       </AppProvider>
     );
 
-    // Verificar botón de aprobar todas
-    const bulkButton = screen.queryByText(/Aprobar Todas \(/i);
-    if (bulkButton) {
-      fireEvent.click(bulkButton);
+    await waitFor(() => {
+      expect(appContextValue.activeRole).toBe('parent');
+    });
 
-      await waitFor(() => {
-        // Todas las tareas pendientes pasan a approved
-        const pendingCount = appContextValue.data.todayAssignments.filter(a => a.status === 'requested').length;
-        expect(pendingCount).toBe(0);
-      });
-    }
+    // Verificar botón de aprobar todas (sin guardia no-op)
+    const bulkButton = screen.getByRole('button', { name: /Aprobar Todas \(/i });
+    fireEvent.click(bulkButton);
+
+    await waitFor(() => {
+      // Todas las tareas pendientes pasan a approved
+      const pendingCount = appContextValue.data.todayAssignments.filter(a => a.status === 'requested').length;
+      expect(pendingCount).toBe(0);
+    });
   });
 
   it('Escenario 6: Marcado flexible y completitud no lineal [REQ-TASK-004] [REQ-TASK-011]', async () => {
@@ -192,6 +227,24 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
   });
 
   it('Escenario 7: Tareas configuradas para Solo Padres [REQ-TASK-007]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      todayAssignments: [
+        {
+          id: 'asg-parent-only-test',
+          childId: 'child-mateo',
+          title: 'Revisar mochila escolar',
+          points: 25,
+          approvalMode: 'parent_only',
+          iconSvg: '🎒',
+          orderIndex: 1,
+          status: 'pending',
+          note: 'Solo lo valida papá/mamá'
+        }
+      ]
+    }));
+
     render(
       <AppProvider>
         <App />
@@ -204,17 +257,18 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
       expect(screen.getByText(/¡Hola,\s*Mateo!/i)).toBeInTheDocument();
     });
 
-    // En initialData, si hay tarea parent_only en estado pending, muestra "Marca Papá 👨"
-    // Verificamos que los botones de acción para niños no se muestren en tareas parent_only
-    const parentOnlyBadges = screen.queryAllByText(/Marca Papá 👨/i);
-    // Si la tarea parent_only está requested muestra el estado, si está pending muestra la etiqueta
-    expect(parentOnlyBadges.length >= 0).toBe(true);
+    const parentOnlyCard = screen.getByText('Revisar mochila escolar').closest('div[class*="border-2"]');
+    expect(within(parentOnlyCard).getByText(/Marca Papá 👨/i)).toBeInTheDocument();
+    expect(within(parentOnlyCard).queryByRole('button', { name: /¡Ya la hice! 🚀/i })).not.toBeInTheDocument();
   });
 
   it('Escenario 8: Eliminación de tarea y normalización secuencial de orden [REQ-TASK-012]', async () => {
     let appContextValue;
     const TestConsumer = () => {
       appContextValue = useApp();
+      React.useEffect(() => {
+        appContextValue.setActiveRole('parent');
+      }, []);
       return (
         <ChildDailyControlView
           onOpenInjectRoutine={() => {}}
@@ -229,6 +283,10 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
         <TestConsumer />
       </AppProvider>
     );
+
+    await waitFor(() => {
+      expect(appContextValue.activeRole).toBe('parent');
+    });
 
     // Obtener las tareas iniciales de Mateo
     const initialMateoTasks = appContextValue.data.todayAssignments.filter(a => a.childId === 'child-mateo');
@@ -249,5 +307,84 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
         expect(task.orderIndex).toBe(idx + 1);
       });
     });
+  });
+
+  it('Escenario 9: Rechazo de tarea devuelve a pendiente sin otorgar puntos [REQ-TASK-006]', async () => {
+    let appContextValue;
+    const TestConsumer = () => {
+      appContextValue = useApp();
+      React.useEffect(() => {
+        appContextValue.setActiveRole('parent');
+      }, []);
+      return <ApprovalsHub />;
+    };
+
+    render(
+      <AppProvider>
+        <TestConsumer />
+      </AppProvider>
+    );
+
+    await waitFor(() => {
+      expect(appContextValue.activeRole).toBe('parent');
+    });
+
+    const initialPoints = appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints;
+    const initialTxCount = appContextValue.data.transactions.length;
+
+    const rejectBtn = screen.getAllByTitle('Rechazar')[0];
+    fireEvent.click(rejectBtn);
+
+    await waitFor(() => {
+      const asg2 = appContextValue.data.todayAssignments.find(a => a.id === 'asg-2');
+      expect(asg2.status).toBe('pending');
+      expect(appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints).toBe(initialPoints);
+      expect(appContextValue.data.transactions.length).toBe(initialTxCount);
+    });
+  });
+
+  it('Escenario 10: Edición rápida en línea actualiza tarea diaria sin mutar catálogo maestro [REQ-TASK-009]', async () => {
+    let appContextValue;
+    const TestConsumer = () => {
+      appContextValue = useApp();
+      React.useEffect(() => {
+        appContextValue.setActiveRole('parent');
+      }, []);
+      return (
+        <ChildDailyControlView
+          onOpenInjectRoutine={() => {}}
+          onOpenQuickTask={() => {}}
+          onOpenAssignMaster={() => {}}
+        />
+      );
+    };
+
+    render(
+      <AppProvider>
+        <TestConsumer />
+      </AppProvider>
+    );
+
+    await waitFor(() => {
+      expect(appContextValue.activeRole).toBe('parent');
+    });
+
+    const originalMasterTitle = appContextValue.data.masterTasks.find(m => m.id === 'mt-1')?.title;
+    const editBtns = screen.getAllByTitle('Editar tarea de hoy');
+    fireEvent.click(editBtns[0]);
+
+    const titleInput = screen.getByLabelText('Editar título');
+    fireEvent.change(titleInput, { target: { value: 'Hacer la cama (extra prolija)' } });
+
+    const pointsInput = screen.getByLabelText('Editar puntos');
+    fireEvent.change(pointsInput, { target: { value: '35' } });
+
+    fireEvent.click(screen.getByLabelText('Guardar edición'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Hacer la cama (extra prolija)')).toBeInTheDocument();
+    });
+
+    expect(appContextValue.data.masterTasks.find(m => m.id === 'mt-1')?.title).toBe(originalMasterTitle);
   });
 });

@@ -1,7 +1,7 @@
 # ADR 0002: Ledger Inmutable de Puntos y Políticas de Gamificación
 
 > **Estado:** Aceptado  
-> **Fecha:** 2026-08-28 (Revisado y Actualizado: 2026-11-12)  
+> **Fecha:** 2026-08-28 (Revisado y Actualizado: 2026-11-14)  
 > **Decisores:** Equipo de Arquitectura KidsTaskApp  
 
 ---
@@ -25,7 +25,7 @@ El sistema de gestión de puntos constituye el núcleo de incentivos de KidsTask
 
 ## 2. Decisión
 
-Se adopta un **Patrón de Ledger Contable Basado en Eventos Inmutables (`Transactions`)**:
+Se adopta un **Modelo Híbrido: Ledger Contable Append-Only como Fuente de Verdad + Proyección Materializada (`Transactions`)**:
 
 1. **Estructura del Asiento Contable (`Transaction`):** Toda alteración de puntos debe registrarse en la colección `transactions` con los campos:
    - `id`: Identificador único generado mediante `crypto.randomUUID()` o clave determinista en eventos de cierre.
@@ -50,7 +50,7 @@ Se adopta un **Patrón de Ledger Contable Basado en Eventos Inmutables (`Transac
    - Se registra una nueva transacción compensatoria de tipo `refund_reversal` con importe positivo (+puntos).
    - El atributo `isReversed: true` en el asiento original actúa exclusivamente como bandera de auditoría e idempotencia para la interfaz, impidiendo reembolsos dobles. La suma del ledger neutraliza matemáticamente el movimiento original mediante el contra-asiento compensatorio.
 
-4. **Cálculo de Nivel y Acumulado Histórico (`totalPointsEarned`):** El nivel gamificado del niño (`level`) se deriva de forma monótona a partir de `totalPointsEarned` conforme a los umbrales de escala definidos en [06-gamification-and-rules/spec.md](../features/06-gamification-and-rules/spec.md#L25-L26). Dicho total se incrementa con toda tarea aprobada (del día o retroactiva) y bonos instantáneos, sin verse reducido por canjes de premios ni por expiraciones de fin de ciclo.
+4. **Cálculo de Nivel y Acumulado Histórico (`totalPointsEarned`):** El nivel gamificado del niño (`level`) se calcula a partir de `totalPointsEarned` conforme a los umbrales de escala definidos en [06-gamification-and-rules/spec.md](../features/06-gamification-and-rules/spec.md). Dicho total se incrementa con toda tarea aprobada (del día o retroactiva) y bonos instantáneos, sin verse reducido por canjes de premios ni por expiraciones de fin de ciclo. Para proteger la motivación infantil, una revocación retroactiva ajusta `totalPointsEarned`, pero **nunca degrada un nivel ya alcanzado** (`level` es monótono no decreciente).
 
 5. **Modos de Acumulación Temporal:**
    - `continuous` *(Por Defecto)*: Los puntos no caducan; persisten indefinidamente para metas a mediano y largo plazo.
@@ -65,14 +65,14 @@ Se adopta un **Patrón de Ledger Contable Basado en Eventos Inmutables (`Transac
    - Se asigna un identificador determinista: `id: tx-reset-${childId}-${cycleClosingDate}`.
    - Se aplica una verificación de idempotencia previa: si el identificador determinista ya existe en el ledger, la operación se omite.
 
-8. **Regla de Revocación en Ciclos Cerrados:** Si una tarea validada en un ciclo pasado ya cerrado se revoca retroactivamente bajo políticas `daily_reset` o `weekly_reset`:
-   - Se deduce del acumulado histórico `totalPointsEarned` (nivel del niño).
+8. **Regla de Revocación en Ciclos Cerrados:** Si una tarea validada por error en un ciclo pasado ya cerrado se revoca retroactivamente bajo políticas `daily_reset` o `weekly_reset`:
+   - Se deduce del acumulado histórico `totalPointsEarned` (sin degradar el `level` ya ganado).
    - Se registra una transacción compensatoria `retroactive_adjustment` asociada a la fecha contable cerrada.
-   - El saldo operativo de la jornada activa actual (`currentPoints`) no se altera, evitando saldos negativos o deducciones sobre la jornada actual por movimientos de ciclos contables ya cerrados.
+   - El saldo operativo de la jornada activa actual (`currentPoints`) **no se altera** (aislamiento de ciclo cerrado), evitando saldos negativos o doble castigo sobre la jornada actual incluso si el ciclo pasado cerró por expiración o auto-liquidación.
 
-9. **Predicado Temporal para Validaciones Retroactivas:** Cuando un tutor valida una tarea olvidada de una fecha pasada:
-   - Si la fecha pertenece al ciclo activo (o bajo política `continuous`), los puntos se acreditan tanto al saldo disponible de la jornada como a `totalPointsEarned`.
-   - Si la fecha pertenece a un ciclo anterior ya cerrado bajo `daily_reset` o `weekly_reset`, los puntos se acreditan exclusivamente a `totalPointsEarned` con una transacción `retroactive_adjustment`, respetando el cierre definitivo del ciclo pasado.
+9. **Regla de Validación Retroactiva (Bono de Justicia — Opción B2):** Cuando un tutor valida una tarea que el niño sí realizó (o fue rechazada por error) en una fecha pasada:
+   - Si la fecha pertenece al ciclo activo (o bajo política `continuous`), los puntos se acreditan al saldo disponible y a `totalPointsEarned` con fecha de la tarea.
+   - Si la fecha pertenece a un ciclo anterior ya cerrado bajo `daily_reset` o `weekly_reset`, se actualiza el historial visual de la fecha cerrada (`calendarHistory[date]`) **y** se emite un asiento `retroactive_adjustment` acreditado al ciclo activo de hoy (`date: todayStr`, `reason: "Bono de justicia: tarea validada de <fecha>"`) para que `currentPoints` y `totalPointsEarned` reflejen la recompensa y el niño no pierda sus puntos por un olvido del adulto.
 
 10. **Delegación del Ciclo de Vida de Tareas y Calendario:** El ciclo de vida de asignaciones diarias (`todayAssignments`), transiciones a `'missed'` y la estructura del historial visual se delegan al módulo de auditoría gobernado por [ADR 0003](0003-retroactive-calendar-audit-and-correction.md) y [state-and-events.contract.md](../contracts/state-and-events.contract.md).
 
@@ -143,14 +143,14 @@ A continuación se ilustra cada escenario gobernado por las reglas de la Secció
 * **Caso B (Ciclo abierto — política `continuous`, o fecha dentro de la semana vigente en `weekly_reset`):**
   - El ajuste afecta tanto al saldo operativo como al acumulado histórico: `currentPoints = max(0, 20 - 15) = 5` y `totalPointsEarned = 105`.
 
-### Situación 11 — Validación Retroactiva de Tarea Olvidada en Ciclo Cerrado vs. Ciclo Abierto
+### Situación 11 — Validación Retroactiva de Tarea Olvidada (Bono de Justicia)
 * **Estado inicial hoy `2026-11-13`:** `currentPoints = 20`, `totalPointsEarned = 90` (`Nivel 1 • Principiante`). El tutor aprueba hoy una tarea olvidada del `2026-11-11` que vale `+15 pts`.
 * **Caso A (Ciclo pasado cerrado — `daily_reset` o semana anterior en `weekly_reset`):**
-  - Se registra `{ type: 'retroactive_adjustment', points: +15, date: '2026-11-11' }`.
-  - `currentPoints` de la jornada actual **no cambia** (sigue en `20`).
-  - `totalPointsEarned` aumenta a `105`, promoviendo al niño a `Nivel 2 • Explorador`.
+  - Se actualiza `calendarHistory['2026-11-11']` (tarea a `approved` y `netPoints += 15`).
+  - Se registra `{ type: 'retroactive_adjustment', points: +15, date: '2026-11-13', reason: 'Bono de justicia: tarea validada de 2026-11-11' }`.
+  - `currentPoints` sube a `35` (`20 + 15`) y `totalPointsEarned` sube a `105`, promoviendo al niño a `Nivel 2 • Explorador`.
 * **Caso B (Ciclo abierto — `continuous` o misma semana en `weekly_reset`):**
-  - Los `+15 pts` pertenecen a la ventana activa del balance: `currentPoints` sube a `35` (`20 + 15`) y `totalPointsEarned` sube a `105` (`Nivel 2 • Explorador`).
+  - Se registra `{ type: 'retroactive_adjustment', points: +15, date: '2026-11-11' }`: `currentPoints` sube a `35` y `totalPointsEarned` sube a `105`.
 
 ---
 
@@ -160,7 +160,7 @@ A continuación se ilustra cada escenario gobernado por las reglas de la Secció
 | :--- | :--- | :--- |
 | **1. Contador Entero Mutable Directo** | Almacenar únicamente `child.currentPoints` e incrementar/decrementar con un log auxiliar no vinculante. | **Rechazada por riesgo de deriva contable.** Cualquier error de sincronización local o anulación de canje provoca inconsistencias acumuladas sin trazabilidad forense ni capacidad de auditoría confiable. |
 | **2. Event Sourcing Completo (CQRS)** | Separar comandos y consultas mediante un EventStore formal con proyecciones y reproductores de eventos completos. | **Rechazada por sobre-ingeniería.** Introduce alta sobrecarga de serialización y complejidad arquitectónica desproporcionada para el ámbito de una aplicación familiar cliente-servidor ligera. |
-| **3. Base de Datos Relacional Local (SQLite / IndexedDB)** | Persistir el libro mayor en tablas relacionales con soporte transaccional ACID nativo del navegador. | **Rechazada para v1.0.** Incrementa el acoplamiento a APIs de almacenamiento asíncrono complejas en lugar de mantener el estado puro serializable en React Context con sincronización a LocalStorage y Firestore. |
+| **3. Base de Datos Relacional Local (SQLite / IndexedDB)** | Persistir el libro mayor en tablas relacionales con soporte transaccional ACID nativo del navegador. | **Rechazada para v1.0.** Incrementa el acoplamiento a APIs de almacenamiento asíncrono frente a mantener el estado serializable en React Context con persistencia inmediata en `localStorage` (sincronización remota Firestore diferida a v2.0). |
 
 ---
 
@@ -178,5 +178,5 @@ A continuación se ilustra cada escenario gobernado por las reglas de la Secció
 | :--- | :--- | :--- |
 | **Crecimiento de Volumen en Almacenamiento Local** | Saturación de memoria en dispositivos tras años de uso (~7,500 transacciones para 3 hijos). | **Huella Acotada y Filtrado Eficiente:** El volumen representa ~1.5 MB en JSON estructurado. Las operaciones de filtrado corresponden a escaneos lineales $O(N)$ en memoria. La UI accede a la propiedad proyectada en tiempo constante $O(1)$ sin recalcular el historial completo en cada render. |
 | **Concurrencia Multi-Dispositivo en Cierres** | Emisión duplicada de transacciones de cierre cuando ambos tutores abren la app al inicio del día. | **Idempotencia Determinista:** Generación de identificadores canónicos `tx-reset-${childId}-${cycleClosingDate}` con verificación previa de existencia antes de registrar el asiento. |
-| **Desincronización de Reloj del Cliente** | Dispositivos con hora local alterada que puedan adelantar o atrasar el cierre de ciclo. | **Anclaje en Timestamps ISO y Fecha Servidor:** Las marcas temporales se formatean con fecha ISO estandarizada; en sincronizaciones remotas Firestore prevalece la marca de tiempo del servidor. |
+| **Desincronización de Reloj del Cliente** | Dispositivos con hora local alterada que puedan adelantar o atrasar el cierre de ciclo. | **Anclaje en Timestamps ISO locales (v1.0) y Fecha Servidor (v2.0):** Las marcas temporales se formatean en ISO estandarizado; en la hoja de ruta v2.0 con Firestore prevalecerá el timestamp del servidor. |
 | **Manipulación no Autorizada de Transacciones** | Intento de alteración de puntos desde interfaces infantiles. | **Barrera de Seguridad por PIN y Contratos:** El rol `child` no tiene permisos ni interfaces para emitir transacciones; toda modificación requiere validación del PIN maestro parental de 4 dígitos ([ADR 0001](0001-dual-mode-role-architecture.md)). |

@@ -32,6 +32,15 @@ Cuando concluye la jornada a las 23:59:59
 Entonces el saldo de puntos de todos los niños se mantiene intacto al día siguiente.
 ```
 
+### Escenario: Expiración diaria de puntos sin auto-liquidación [REQ-GAM-004] (`TASK-GAM-05`)
+```gherkin
+Dado que la política familiar es "daily_reset" con "autoLiquidation.enabled = false"
+Y Mateo tiene 30 puntos ⭐ sobrantes al cierre del día
+Cuando se ejecuta el cierre de jornada ("executeDailyReset")
+Entonces se emite una transacción "points_expiration" por -30 puntos con id determinista
+Y el saldo actual de Mateo se reinicia a 0 ⭐ manteniendo intacto su "totalPointsEarned".
+```
+
 ### Escenario: Configuración de auto-liquidación de puntos al activar daily_reset [REQ-GAM-007]
 ```gherkin
 Dado que el padre se encuentra en "Ajustes del Hogar"

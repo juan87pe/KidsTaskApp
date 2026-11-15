@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { AppProvider } from '../../context/AppContext';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { AppProvider, useApp } from '../../context/AppContext';
 import { App } from '../../App';
 import { HouseholdSettings } from '../../components/Parent/HouseholdSettings';
 import { AddChildModal } from '../../components/Parent/AddChildModal';
@@ -98,66 +98,164 @@ describe('Feature 01: Autenticación, Perfiles y Miembros (BDD Scenarios)', () =
 
   it('Escenario 4: Alta de un nuevo hijo en el hogar [REQ-AUTH-006]', async () => {
     const handleClose = vi.fn();
+    const ParentModeHelper = () => {
+      const { setActiveRole } = useApp();
+      React.useEffect(() => { setActiveRole('parent'); }, [setActiveRole]);
+      return null;
+    };
 
     render(
       <AppProvider>
+        <ParentModeHelper />
         <HouseholdSettings onOpenAddChild={() => {}} onOpenAddTutor={() => {}} />
         <AddChildModal isOpen={true} onClose={handleClose} />
       </AppProvider>
     );
 
-    // Completar el formulario de alta de hijo
     const nameInput = screen.getByPlaceholderText(/Ej\.?\s*Lucas/i);
     fireEvent.change(nameInput, { target: { value: 'Lucas' } });
 
-    // Guardar hijo
     const submitButton = screen.getByRole('button', { name: /Crear Perfil de Hijo/i });
     fireEvent.click(submitButton);
 
-    // Comprobar que Lucas aparece en la lista de hijos del hogar
     await waitFor(() => {
       expect(screen.getByText('Lucas')).toBeInTheDocument();
     });
   });
 
-  it('Escenario 5: Respaldo y recuperación de PIN mediante huella digital [REQ-AUTH-009]', async () => {
+  it('Escenario 5: Respaldo y recuperación de PIN mediante WebAuthn [REQ-AUTH-009]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      family: { ...INITIAL_DATA.family, webAuthnCredentialId: btoa('cred-123') }
+    }));
+
+    const origCreds = navigator.credentials;
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: { get: vi.fn().mockResolvedValue({ id: 'cred-123', type: 'public-key' }) }
+    });
+
+    try {
+      render(
+        <AppProvider>
+          <App />
+        </AppProvider>
+      );
+
+      fireEvent.click(screen.getByText('Ingresar con PIN'));
+      await waitFor(() => {
+        expect(screen.getByText('Acceso a Padres')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByText(/¿Olvidaste tu PIN\? Desbloquear con Huella/i));
+
+      await waitFor(() => {
+        expect(screen.getByText('Restablecer PIN')).toBeInTheDocument();
+      });
+
+      const digit5 = screen.getByRole('button', { name: '5' });
+      fireEvent.click(digit5);
+      fireEvent.click(digit5);
+      fireEvent.click(digit5);
+      fireEvent.click(digit5);
+
+      await waitFor(() => {
+        expect(screen.getByText(/¡PIN actualizado con éxito!/i)).toBeInTheDocument();
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText(/KidsTaskApp 🛡️ Modo Padres/i)).toBeInTheDocument();
+      }, { timeout: 2500 });
+    } finally {
+      Object.defineProperty(navigator, 'credentials', { configurable: true, value: origCreds });
+    }
+  });
+
+  it('Escenario Negativo: WebAuthn sin credencial registrada no concede acceso [REQ-AUTH-009]', async () => {
     render(
       <AppProvider>
         <App />
       </AppProvider>
     );
 
-    // Abrir modal de PIN
     fireEvent.click(screen.getByText('Ingresar con PIN'));
-
     await waitFor(() => {
       expect(screen.getByText('Acceso a Padres')).toBeInTheDocument();
     });
 
-    // Pulsar botón de recuperación biométrica
-    const biometricButton = screen.getByText(/¿Olvidaste tu PIN\? Desbloquear con Huella/i);
-    fireEvent.click(biometricButton);
+    fireEvent.click(screen.getByText(/¿Olvidaste tu PIN\? Desbloquear con Huella/i));
 
-    // Debe pasar a modo de restablecimiento de PIN
     await waitFor(() => {
-      expect(screen.getByText('Restablecer PIN')).toBeInTheDocument();
-      expect(screen.getByText(/Huella validada\. Ingresa tu nuevo PIN/i)).toBeInTheDocument();
+      expect(screen.getByText(/No hay credencial biométrica registrada/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Restablecer PIN')).not.toBeInTheDocument();
+  });
+
+  it('Escenario: Bloqueo temporal tras 3 intentos fallidos de PIN [REQ-AUTH-005]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    fireEvent.click(screen.getByText('Ingresar con PIN'));
+    await waitFor(() => {
+      expect(screen.getByText('Acceso a Padres')).toBeInTheDocument();
     });
 
-    // Ingresar nuevo PIN "5", "5", "5", "5"
-    const digit5 = screen.getByRole('button', { name: '5' });
-    fireEvent.click(digit5);
-    fireEvent.click(digit5);
-    fireEvent.click(digit5);
-    fireEvent.click(digit5);
+    const enterWrongPin = async () => {
+      const digit9 = screen.getByRole('button', { name: '9' });
+      fireEvent.click(digit9);
+      fireEvent.click(digit9);
+      fireEvent.click(digit9);
+      fireEvent.click(digit9);
+      await waitFor(() => expect(screen.queryAllByText(/PIN incorrecto|Demasiados intentos/i).length).toBeGreaterThan(0));
+    };
 
-    // Debe confirmar actualización y acceder al panel parental
+    await enterWrongPin();
+    await enterWrongPin();
+    await enterWrongPin();
+
     await waitFor(() => {
-      expect(screen.getByText(/¡PIN actualizado con éxito!/i)).toBeInTheDocument();
+      expect(screen.getByText(/Demasiados intentos\. Espera/i)).toBeInTheDocument();
+    });
+  });
+
+  it('Escenario: Alta de tutor y actualización de PIN maestro [REQ-AUTH-007] [REQ-AUTH-008]', async () => {
+    let ctx;
+    const Inspector = () => {
+      ctx = useApp();
+      React.useEffect(() => { ctx.setActiveRole('parent'); }, []);
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <Inspector />
+        <HouseholdSettings onOpenAddChild={() => {}} onOpenAddTutor={() => {}} />
+      </AppProvider>
+    );
+
+    await waitFor(() => {
+      expect(ctx.activeRole).toBe('parent');
+    });
+
+    act(() => {
+      ctx.saveTutor({ name: 'Abuela Rosa', role: 'tutor', email: 'abuela@familia.com' });
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/KidsTaskApp 🛡️ Modo Padres/i)).toBeInTheDocument();
-    }, { timeout: 2500 });
+      expect(screen.getByText('Abuela Rosa')).toBeInTheDocument();
+    });
+    expect(ctx.data.tutors.find(t => t.name === 'Abuela Rosa')?.role).toBe('tutor');
+
+    const pinInput = screen.getByPlaceholderText('••••');
+    fireEvent.change(pinInput, { target: { value: '5678' } });
+    fireEvent.click(screen.getByRole('button', { name: /Actualizar PIN/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/¡PIN Guardado!/i)).toBeInTheDocument();
+    });
   });
 });

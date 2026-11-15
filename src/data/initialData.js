@@ -15,15 +15,15 @@ export const INITIAL_DATA = {
     activeTutorId: 'tutor-1'
   },
   tutors: [
-    { id: 'tutor-1', name: 'Papá (Juan)', role: 'Administrador', email: 'papa@familia.com', avatar: '👨' },
-    { id: 'tutor-2', name: 'Mamá (Elena)', role: 'Administrador', email: 'mama@familia.com', avatar: '👩' }
+    { id: 'tutor-1', name: 'Papá (Juan)', role: 'admin', email: 'papa@familia.com', avatar: '👨' },
+    { id: 'tutor-2', name: 'Mamá (Elena)', role: 'admin', email: 'mama@familia.com', avatar: '👩' }
   ],
   children: [
     {
       id: 'child-mateo',
       name: 'Mateo',
       avatar: '🦁',
-      level: 'Nivel 3 • Explorador',
+      level: 'Nivel 3 • Aventurero',
       currentPoints: 150,
       totalPointsEarned: 250,
       colorTheme: '#F59E0B',
@@ -34,7 +34,7 @@ export const INITIAL_DATA = {
       id: 'child-sofia',
       name: 'Sofía',
       avatar: '🦄',
-      level: 'Nivel 2 • Aprendiz',
+      level: 'Nivel 2 • Explorador',
       currentPoints: 90,
       totalPointsEarned: 100,
       colorTheme: '#EC4899',
@@ -396,5 +396,59 @@ export const INITIAL_DATA = {
       }
     }
   },
-  transactions: []
+  lastResetDate: null,
+  transactions: [
+    {
+      id: 'tx-seed-mateo-earn',
+      familyId: 'fam-rodriguez',
+      childId: 'child-mateo',
+      type: 'task_reward',
+      points: 250,
+      reason: 'Saldo histórico inicial acumulado',
+      date: '2026-08-20',
+      timestamp: '2026-08-20T12:00:00.000Z',
+      actor: 'Papá (Juan)',
+      isReversed: false,
+      sourceRefId: null
+    },
+    {
+      id: 'tx-seed-mateo-spend',
+      familyId: 'fam-rodriguez',
+      childId: 'child-mateo',
+      type: 'reward_redemption',
+      points: -100,
+      reason: 'Canje histórico inicial',
+      date: '2026-08-21',
+      timestamp: '2026-08-21T15:00:00.000Z',
+      actor: 'Papá (Juan)',
+      isReversed: false,
+      sourceRefId: null
+    },
+    {
+      id: 'tx-seed-sofia-earn',
+      familyId: 'fam-rodriguez',
+      childId: 'child-sofia',
+      type: 'task_reward',
+      points: 100,
+      reason: 'Saldo histórico inicial acumulado',
+      date: '2026-08-20',
+      timestamp: '2026-08-20T12:00:00.000Z',
+      actor: 'Mamá (Elena)',
+      isReversed: false,
+      sourceRefId: null
+    },
+    {
+      id: 'tx-seed-sofia-penalty',
+      familyId: 'fam-rodriguez',
+      childId: 'child-sofia',
+      type: 'penalty',
+      points: -10,
+      reason: 'Ajuste histórico inicial',
+      date: '2026-08-21',
+      timestamp: '2026-08-21T16:00:00.000Z',
+      actor: 'Mamá (Elena)',
+      isReversed: false,
+      sourceRefId: null
+    }
+  ]
 };

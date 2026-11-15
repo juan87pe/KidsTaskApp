@@ -208,7 +208,9 @@ export const MasterLibrary = ({ onOpenCreateTask, onOpenCreateRoutine, onAssignT
                           const scheduleLabel = ac.scheduleText || 'Diaria continua';
 
                           const isPaused = ac.isPaused || (ac.pausedUntil && new Date(ac.pausedUntil) >= new Date());
-                          const isSkippedToday = ac.skippedToday;
+                          const now = new Date();
+                          const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                          const isSkippedToday = Boolean(ac.skippedToday || ac.skippedDate === todayStr);
 
                           return (
                             <div

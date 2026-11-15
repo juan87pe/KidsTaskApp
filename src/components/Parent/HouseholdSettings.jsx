@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Users, Shield, Key, Plus, Trash2, Edit2, RotateCcw, Check, Sparkles } from 'lucide-react';
+import { Users, Shield, Key, Plus, Trash2, Edit2, RotateCcw, Check, Sparkles, Fingerprint } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { AutoLiquidationModal } from './AutoLiquidationModal';
@@ -11,20 +11,32 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
     saveChild,
     deleteChild,
     updateFamilySettings,
+    registerWebAuthn,
     resetAllData
   } = useApp();
 
-  const [pinInput, setPinInput] = useState(data.family.masterPin);
+  const [pinInput, setPinInput] = useState('');
   const [pinSavedMessage, setPinSavedMessage] = useState(false);
+  const [biometricStatus, setBiometricStatus] = useState('');
   const [isAutoLiqModalOpen, setIsAutoLiqModalOpen] = useState(false);
   const [pendingRule, setPendingRule] = useState('daily_reset');
 
-  const handleSavePin = (e) => {
+  const handleSavePin = async (e) => {
     e.preventDefault();
     if (pinInput.length === 4) {
-      updateFamilySettings({ masterPin: pinInput });
+      await updateFamilySettings({ masterPin: pinInput });
+      setPinInput('');
       setPinSavedMessage(true);
       setTimeout(() => setPinSavedMessage(false), 2000);
+    }
+  };
+
+  const handleRegisterWebAuthn = async () => {
+    const res = await registerWebAuthn();
+    if (res?.ok) {
+      setBiometricStatus('¡Biometría registrada correctamente!');
+    } else {
+      setBiometricStatus(res?.error || 'No se pudo registrar la biometría.');
     }
   };
 
@@ -158,7 +170,10 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
                     {tutor.name}
                   </h4>
                   <span className="text-[11px] font-semibold text-slate-500">
-                    {tutor.email || 'Acceso Local'} • <strong className="text-sky-700">{tutor.role}</strong>
+                    {tutor.email || 'Acceso Local'} •{' '}
+                    <strong className="text-sky-700">
+                      {tutor.role === 'admin' ? 'Administrador' : tutor.role === 'tutor' ? 'Cuidador / Tutor' : tutor.role}
+                    </strong>
                   </span>
                 </div>
               </div>
@@ -292,6 +307,30 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
             </span>
           )}
         </form>
+
+        <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs text-slate-500">
+            <span className="font-bold text-[#1E3A5F] block">Respaldo Biométrico (WebAuthn)</span>
+            <span>
+              {data.family?.webAuthnCredentialId
+                ? 'Credencial registrada en este dispositivo'
+                : 'Registra tu huella/Face ID para recuperar el PIN si lo olvidas'}
+            </span>
+          </div>
+          <ChunkyButton
+            variant="sky"
+            size="sm"
+            type="button"
+            onClick={handleRegisterWebAuthn}
+            className="text-xs font-bold flex items-center gap-1.5"
+          >
+            <Fingerprint size={14} />
+            <span>{data.family?.webAuthnCredentialId ? 'Re-registrar Biometría' : 'Registrar Biometría'}</span>
+          </ChunkyButton>
+          {biometricStatus && (
+            <p className="w-full text-xs font-bold text-sky-700 mt-1">{biometricStatus}</p>
+          )}
+        </div>
       </GlassCard>
 
       {/* 5. Peligro: Reiniciar Datos Demo */}

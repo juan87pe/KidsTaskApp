@@ -14,13 +14,13 @@
 - **CUANDO** un padre cree o edite una recompensa en `RewardEditorModal`, el sistema deberá permitir fijar el costo requerido mediante píldoras rápidas (`50, 80, 100, 150, 200 ⭐`) o mediante un campo numérico libre.
 
 ### [REQ-REW-003] Asignación por Destinatario
-- **Universal:** El sistema deberá permitir configurar una recompensa como exclusiva para un hijo específico o disponible para todos los miembros infantiles del hogar.
+- **Universal:** El sistema deberá permitir configurar `availableFor` con un hijo específico o disponible para todos los hijos del hogar (`['all']`).
 
 ### [REQ-REW-004] Bloqueo Temporal de Premio
-- **CUANDO** un padre configure un bloqueo en `RewardLockModal` con duración (`1 día, 2 días, 1 semana, personalizada o indefinida`) y motivo, el sistema deberá marcar `isLocked = true`, fijar la marca temporal de expiración (`lockUntil`) y guardar la razón.
+- **CUANDO** un padre configure un bloqueo en `RewardLockModal` con duración (`lockDuration`: `'1_day'`, `'2_days'`, `'1_week'`, personalizada o indefinida `'indefinite'`) y motivo (`lockReason`), el sistema deberá marcar `isLocked = true`, fijar la marca temporal de expiración (`lockUntil` o `null` si es indefinido) y guardar la razón.
 
 ### [REQ-REW-005] Despliegue de Candado en la Tienda Infantil
-- **MIENTRAS** un premio permanezca bloqueado, la Tienda de Premios del Niño (`KidRewardStore`) deberá mostrar la tarjeta con filtro atenuado, insignia de candado `"🔒 Bloqueado por tus papás"`, contador de días restantes y botón de canje deshabilitado.
+- **MIENTRAS** un premio permanezca bloqueado (`isLocked === true`), la Tienda de Premios del Niño (`KidRewardStore`) deberá mostrar la tarjeta con filtro atenuado, insignia de candado `"🔒 Bloqueado por tus papás"`, cuenta regresiva legible (ej. `"Disponible en: 2 días"` / tiempo restante o `"Bloqueado indefinidamente"`) y botón de canje deshabilitado.
 
 ### [REQ-REW-006] Solicitud de Canje por el Niño
 - **CUANDO** un niño pulse `"¡Canjear Ahora! 🎁"` en un premio desbloqueado y con saldo de puntos suficiente (`currentPoints >= pointsCost`), el sistema deberá registrar la solicitud y notificar al Centro de Aprobaciones.

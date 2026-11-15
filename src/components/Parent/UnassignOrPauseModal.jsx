@@ -87,8 +87,8 @@ export const UnassignOrPauseModal = ({
         {/* Opciones según scheduleType */}
         <div className="space-y-2">
 
-          {/* CASO: Diaria Continua */}
-          {scheduleType === 'daily' && (
+          {/* CASO: Diaria Continua o Lunes a Viernes */}
+          {(scheduleType === 'daily' || scheduleType === 'weekdays') && (
             <>
               {/* Opción 1: Solo por hoy */}
               <button

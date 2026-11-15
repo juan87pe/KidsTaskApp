@@ -48,14 +48,45 @@ Entonces "Lucas" aparece en la lista de hijos del hogar
 Y se refleja como opción seleccionable en el "Selector de Perfil".
 ```
 
-### Escenario: Respaldo y recuperación de PIN mediante huella digital [REQ-AUTH-009]
+### Escenario: Alta de un nuevo tutor en el hogar [REQ-AUTH-007] (`TASK-AUTH-06`)
+```gherkin
+Dado que un padre autenticado se encuentra en "Ajustes del Hogar"
+Cuando abre "AddTutorModal" e ingresa el nombre "Abuela Rosa" con rol "tutor"
+Y pulsa "Guardar Tutor"
+Entonces "Abuela Rosa" aparece en la lista de tutores del hogar con rol "tutor".
+```
+
+### Escenario: Actualización de PIN maestro [REQ-AUTH-008] (`TASK-AUTH-05`)
+```gherkin
+Dado que un padre autenticado se encuentra en "Ajustes del Hogar"
+Cuando ingresa y confirma el nuevo PIN "5678"
+Entonces el sistema actualiza "family.masterPinHash" con el hash del nuevo PIN
+Y al cerrar sesión parental, el acceso requiere "5678" y rechaza "1234".
+```
+
+### Escenario: Bloqueo temporal tras 3 intentos fallidos de PIN [REQ-AUTH-005] (`TASK-AUTH-04`)
+```gherkin
+Dado que el modal "PinGateModal" está abierto
+Cuando el usuario ingresa 3 combinaciones erróneas consecutivas
+Entonces el teclado PIN queda bloqueado temporalmente mostrando la cuenta regresiva del cooldown.
+```
+
+### Escenario: Respaldo y recuperación de PIN mediante WebAuthn [REQ-AUTH-009] (`TASK-AUTH-05`)
 ```gherkin
 Dado que el padre olvidó su PIN maestro de 4 dígitos
-Y se encuentra en el modal "PinGateModal" en un smartphone compatible
+Y existe una credencial WebAuthn registrada en un dispositivo compatible
 Cuando pulsa el botón "¿Olvidaste tu PIN? Desbloquear con Huella"
-Y el sensor biométrico del teléfono valida satisfactoriamente la huella del propietario
+Y el autenticador WebAuthn valida la credencial del propietario
 Entonces el sistema desbloquea la compuerta de seguridad
-Y solicita ingresar un nuevo PIN de 4 dígitos para actualizar "family.masterPin"
+Y solicita ingresar un nuevo PIN de 4 dígitos para actualizar "family.masterPinHash"
 Y conmuta el rol activo a "parent" desplegando el Dashboard Parental.
+```
+
+### Escenario Negativo: Recuperación WebAuthn sin credencial o dispositivo incompatible [REQ-AUTH-009] (`TASK-AUTH-05`)
+```gherkin
+Dado que "PinGateModal" está abierto sin credencial WebAuthn registrada
+Cuando el usuario pulsa "¿Olvidaste tu PIN?"
+Entonces el sistema muestra un aviso indicando que no hay biometría configurada
+Y NO concede acceso al Modo Padres.
 ```
 

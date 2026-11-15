@@ -176,11 +176,10 @@ describe('Feature 04: Premios, Costos y Bloqueos Temporales (BDD Scenarios)', ()
     // Entonces se emite una transacción de -80 puntos en el ledger
     await waitFor(() => {
       const redemptionTx = appContextValue.data.transactions.find(
-        t => t.type === 'reward_redemption' && t.childId === 'child-mateo'
+        t => t.type === 'reward_redemption' && t.childId === 'child-mateo' && t.reason?.includes('Elegir el postre del domingo')
       );
       expect(redemptionTx).toBeDefined();
       expect(redemptionTx.points).toBe(-80);
-      expect(redemptionTx.reason).toContain('Elegir el postre del domingo');
     });
 
     // Y el nuevo saldo de Mateo es de 70 puntos ⭐
@@ -282,5 +281,59 @@ describe('Feature 04: Premios, Costos y Bloqueos Temporales (BDD Scenarios)', ()
       expect(screen.getByText('Tarde de bolos')).toBeInTheDocument();
       expect(screen.getByText(/⭐ 150 Puntos/i)).toBeInTheDocument();
     });
+  });
+
+  it('Escenario 4: Bloqueo indefinido (lockUntil: null) y estado deshabilitado por saldo insuficiente [REQ-REW-005] [REQ-REW-006]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('rewards');
+
+    const consolaCard = screen.getByText('30 mins de Consola').closest('div[class*="border-2"]');
+    const lockBtn = within(consolaCard).getByRole('button', { name: /Bloquear/i });
+    fireEvent.click(lockBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Bloqueo Temporal: 30 mins de Consola/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Indefinido/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar Bloqueo/i }));
+
+    await waitFor(() => {
+      const consola = appContextValue.data.rewards.find(r => r.id === 'rew-1');
+      expect(consola.isLocked).toBe(true);
+      expect(consola.lockUntil).toBeNull();
+      expect(consola.lockDuration).toBe('Indefinido');
+    });
+
+    // Ir a la tienda de Mateo (150 pts) y verificar que un premio de 250 pts está deshabilitado por saldo insuficiente
+    const backBtn = screen.getByTitle('Volver a Selección de Perfil');
+    fireEvent.click(backBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('Mateo')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Mateo'));
+
+    fireEvent.click(screen.getByRole('button', { name: /Premios 🎁/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('30 mins de Consola')).toBeInTheDocument();
+    });
+
+    const jugueteCard = screen.getByText('Comprar juguete o libro sorpresa').closest('div[class*="border-2"]');
+    const insufficientBtn = within(jugueteCard).getByRole('button', { name: /Faltan 100 pts/i });
+    expect(insufficientBtn).toBeDisabled();
   });
 });

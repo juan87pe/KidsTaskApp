@@ -196,7 +196,12 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
       </AppProvider>
     );
 
-    // Dado que Mateo tiene 40 puntos sobrantes y la familia tiene daily_reset con auto-liquidación activa
+    // Autenticar como padre primero para que el siguiente render actualice el cierre activeRole
+    act(() => {
+      contextValues.setActiveRole('parent');
+    });
+
+    // Fijar daily_reset con auto-liquidación + 40 pts en el día
     act(() => {
       contextValues.updateFamilySettings({
         pointsRule: 'daily_reset',
@@ -207,26 +212,27 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
           currencySymbol: '$'
         }
       });
-      // Fijar saldo de Mateo en 40
-      contextValues.saveChild({
-        ...contextValues.data.children[0],
-        currentPoints: 40
-      });
+    });
+
+    act(() => {
+      contextValues.applyQuickPoints('child-mateo', 40, 'Puntos del día', true);
     });
 
     expect(contextValues.data.children[0].currentPoints).toBe(40);
 
     // Cuando el sistema procesa el cierre de jornada a las 23:59:59
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     act(() => {
-      contextValues.executeDailyReset('2026-08-25');
+      contextValues.executeDailyReset(todayStr);
     });
 
     // Entonces el saldo de puntos de Mateo se liquida a 0 para el nuevo día
     expect(contextValues.data.children[0].currentPoints).toBe(0);
 
-    // Y se emite en el ledger una transacción de tipo reward_redemption con el desglose monetario
+    // Y se emite en el ledger una transacción de tipo reward_redemption con id determinista y desglose monetario
     const autoLiqTx = contextValues.data.transactions.find(
-      tx => tx.childId === 'child-mateo' && tx.reason.includes('Auto-canje por cierre')
+      tx => tx.id === `tx-reset-child-mateo-${todayStr}`
     );
     expect(autoLiqTx).toBeDefined();
     expect(autoLiqTx.points).toBe(-40);
@@ -249,13 +255,69 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
 
     const childId = 'child-mateo';
 
-    // Dado que se otorga un bono masivo que eleva los puntos a más de 500
+    act(() => {
+      contextValues.setActiveRole('parent');
+    });
+
     act(() => {
       contextValues.applyQuickPoints(childId, 400, 'Super bono por proyecto escolar', true);
     });
 
-    // Entonces el nivel del niño sube automáticamente a "Nivel 4 • Campeón"
     const mateo = contextValues.data.children.find(c => c.id === childId);
+    expect(mateo.totalPointsEarned).toBe(650);
     expect(mateo.level).toBe('Nivel 4 • Campeón');
+  });
+
+  it('Escenario 7: Expiración diaria sin auto-liquidación (points_expiration) y catch-up automático [REQ-GAM-004] [REQ-GAM-008]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    const yesterday = '2026-08-24';
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      lastResetDate: yesterday,
+      family: {
+        ...INITIAL_DATA.family,
+        pointsRule: 'daily_reset',
+        autoLiquidation: { enabled: false }
+      },
+      transactions: [
+        {
+          id: 'tx-yest-1',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          type: 'bonus',
+          points: 30,
+          reason: 'Bono de ayer',
+          date: yesterday,
+          timestamp: '2026-08-24T12:00:00.000Z',
+          actor: 'Papá',
+          isReversed: false
+        }
+      ]
+    }));
+
+    let contextValues;
+    const TestConsumer = () => {
+      contextValues = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestConsumer />
+      </AppProvider>
+    );
+
+    await waitFor(() => {
+      const expTx = contextValues.data.transactions.find(
+        tx => tx.id === `tx-reset-child-mateo-${yesterday}`
+      );
+      expect(expTx).toBeDefined();
+      expect(expTx.type).toBe('points_expiration');
+      expect(expTx.points).toBe(-30);
+    });
+
+    const mateo = contextValues.data.children.find(c => c.id === 'child-mateo');
+    expect(mateo.currentPoints).toBe(0);
+    expect(mateo.totalPointsEarned).toBe(30);
   });
 });

@@ -1,33 +1,122 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import { INITIAL_DATA } from '../data/initialData';
+import { generateSalt, hashPin, verifyPinHash } from '../utils/pinCrypto';
+import { calculateLevelFromPoints, projectChildFromLedger } from '../utils/ledger';
 
 const AppContext = createContext();
 
 const STORAGE_KEY = 'kidstaskapp_state_v1';
+const LOCKOUT_STORAGE_KEY = 'kidstaskapp_pin_lockout_v1';
+const BACKOFF_SECONDS = [30, 120, 300];
+
+function getTodayStr() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function loadLockoutState() {
+  try {
+    const raw = localStorage.getItem(LOCKOUT_STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  return { failedAttempts: 0, lockedUntil: null, lockoutTier: 0 };
+}
+
+function saveLockoutState(state) {
+  try {
+    localStorage.setItem(LOCKOUT_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore
+  }
+}
 
 export const AppProvider = ({ children }) => {
   const [data, setData] = useState(() => {
     try {
       const local = localStorage.getItem(STORAGE_KEY);
-      if (local) return JSON.parse(local);
+      if (local) {
+        const parsed = JSON.parse(local);
+        const todayStr = getTodayStr();
+        const pointsRule = parsed.family?.pointsRule || 'continuous';
+        const transactions = parsed.transactions || [];
+        return {
+          ...parsed,
+          children: (parsed.children || []).map(c =>
+            projectChildFromLedger(c, transactions, pointsRule, todayStr)
+          )
+        };
+      }
     } catch (e) {
       console.warn('Failed reading localStorage, using initial seed data', e);
     }
-    return INITIAL_DATA;
+    const todayStr = getTodayStr();
+    const pointsRule = INITIAL_DATA.family?.pointsRule || 'continuous';
+    return {
+      ...INITIAL_DATA,
+      lastResetDate: INITIAL_DATA.lastResetDate || todayStr,
+      children: INITIAL_DATA.children.map(c =>
+        projectChildFromLedger(c, INITIAL_DATA.transactions, pointsRule, todayStr)
+      )
+    };
   });
 
-  // Navigation & Role State
-  const [activeRole, setActiveRole] = useState('profile_select'); // 'profile_select' | 'kid' | 'parent'
+  // Navigation & Role State ('profile_select' | 'child' | 'parent')
+  const [activeRole, setActiveRole] = useState('profile_select');
   const [activeChildId, setActiveChildId] = useState('child-mateo');
-  const [activeParentTab, setActiveParentTab] = useState('parent_dash'); // 'parent_dash' | 'child_control' | 'approvals' | 'library' | 'calendar' | 'rewards' | 'settings'
-  const [activeKidTab, setActiveKidTab] = useState('kid_home'); // 'kid_home' | 'kid_store' | 'kid_calendar'
-  
+  const [activeParentTab, setActiveParentTab] = useState('parent_dash');
+  const [activeKidTab, setActiveKidTab] = useState('kid_home');
+
   // Modals & Overlays
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
-  const [pinCallbackTarget, setPinCallbackTarget] = useState(null); // 'parent' or other action
+  const [pinCallbackTarget, setPinCallbackTarget] = useState(null);
   const [selectedCalendarDate, setSelectedCalendarDate] = useState('2026-08-25');
   const [activeChildControlId, setActiveChildControlId] = useState('child-mateo');
+  const [pinLockout, setPinLockout] = useState(() => loadLockoutState());
+
+  // Reconcile children balances from transactions ledger (Hybrid Model E-5)
+  const reconcileWithLedger = useCallback((nextState, todayStr = getTodayStr()) => {
+    const pointsRule = nextState.family?.pointsRule || 'continuous';
+    const transactions = nextState.transactions || [];
+    return {
+      ...nextState,
+      children: (nextState.children || []).map(c =>
+        projectChildFromLedger(c, transactions, pointsRule, todayStr)
+      )
+    };
+  }, []);
+
+  // Migrate legacy plaintext masterPin to salted SHA-256 hash on mount
+  useEffect(() => {
+    let cancelled = false;
+    const fam = data.family || {};
+    if (!fam.masterPinHash && fam.masterPin) {
+      const salt = generateSalt();
+      hashPin(fam.masterPin, salt).then((digest) => {
+        if (cancelled) return;
+        setData(prev => {
+          if (prev.family?.masterPinHash) return prev;
+          const { masterPin: _removed, ...restFamily } = prev.family || {};
+          return {
+            ...prev,
+            family: {
+              ...restFamily,
+              masterPinHash: digest,
+              masterPinSalt: salt
+            }
+          };
+        });
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [data.family?.masterPinHash, data.family?.masterPin]);
 
   // Sync to localStorage
   useEffect(() => {
@@ -43,7 +132,6 @@ export const AppProvider = ({ children }) => {
   const controlChild = data.children.find(c => c.id === activeChildControlId) || data.children[0];
   const activeTutor = data.tutors.find(t => t.id === data.family.activeTutorId) || data.tutors[0];
 
-  // Helper trigger Confetti
   const triggerConfetti = () => {
     try {
       confetti({
@@ -51,16 +139,16 @@ export const AppProvider = ({ children }) => {
         spread: 70,
         origin: { y: 0.6 }
       });
-    } catch (e) {
+    } catch {
       // safe fallback
     }
   };
 
-  // Switch to Kid Profile
-  const selectKidProfile = (childId) => {
+  // Switch to Child Profile
+  const selectChildProfile = (childId) => {
     setActiveChildId(childId);
     setActiveChildControlId(childId);
-    setActiveRole('kid');
+    setActiveRole('child');
     setActiveKidTab('kid_home');
   };
 
@@ -70,29 +158,139 @@ export const AppProvider = ({ children }) => {
     setIsPinModalOpen(true);
   };
 
-  const verifyPin = (enteredPin) => {
-    if (enteredPin === data.family.masterPin) {
+  const getRemainingLockoutSeconds = useCallback(() => {
+    if (!pinLockout?.lockedUntil) return 0;
+    const diff = Math.ceil((pinLockout.lockedUntil - Date.now()) / 1000);
+    return diff > 0 ? diff : 0;
+  }, [pinLockout]);
+
+  const verifyPin = async (enteredPin) => {
+    const remaining = getRemainingLockoutSeconds();
+    if (remaining > 0) {
+      return { ok: false, lockedSeconds: remaining };
+    }
+
+    const fam = data.family || {};
+    let isMatch = false;
+    if (fam.masterPinHash && fam.masterPinSalt) {
+      isMatch = await verifyPinHash(enteredPin, fam.masterPinHash, fam.masterPinSalt);
+    } else if (fam.masterPin) {
+      isMatch = String(enteredPin) === String(fam.masterPin);
+    }
+
+    if (isMatch) {
+      const cleared = { failedAttempts: 0, lockedUntil: null, lockoutTier: 0 };
+      setPinLockout(cleared);
+      saveLockoutState(cleared);
       setIsPinModalOpen(false);
       setActiveRole('parent');
       if (pinCallbackTarget) {
         setActiveParentTab(pinCallbackTarget);
       }
-      return true;
+      return { ok: true, lockedSeconds: 0 };
     }
-    return false;
+
+    const nextAttempts = (pinLockout.failedAttempts || 0) + 1;
+    let nextLockout = { ...pinLockout, failedAttempts: nextAttempts };
+    if (nextAttempts >= 3) {
+      const tier = pinLockout.lockoutTier || 0;
+      const secs = BACKOFF_SECONDS[Math.min(tier, BACKOFF_SECONDS.length - 1)];
+      nextLockout = {
+        failedAttempts: 0,
+        lockedUntil: Date.now() + secs * 1000,
+        lockoutTier: tier + 1
+      };
+    }
+    setPinLockout(nextLockout);
+    saveLockoutState(nextLockout);
+    const secsLeft = nextLockout.lockedUntil
+      ? Math.max(0, Math.ceil((nextLockout.lockedUntil - Date.now()) / 1000))
+      : 0;
+    return { ok: false, lockedSeconds: secsLeft };
   };
 
-  const resetMasterPinAndUnlock = (newPin) => {
-    setData(prev => ({
-      ...prev,
-      family: { ...prev.family, masterPin: newPin }
-    }));
+  const resetMasterPinAndUnlock = async (newPin) => {
+    const salt = generateSalt();
+    const digest = await hashPin(newPin, salt);
+    setData(prev => {
+      const { masterPin: _removed, ...restFamily } = prev.family || {};
+      return {
+        ...prev,
+        family: {
+          ...restFamily,
+          masterPinHash: digest,
+          masterPinSalt: salt
+        }
+      };
+    });
+    const cleared = { failedAttempts: 0, lockedUntil: null, lockoutTier: 0 };
+    setPinLockout(cleared);
+    saveLockoutState(cleared);
     setIsPinModalOpen(false);
     setActiveRole('parent');
     if (pinCallbackTarget) {
       setActiveParentTab(pinCallbackTarget);
     }
     return true;
+  };
+
+  // Real WebAuthn registration & verification (REQ-AUTH-009)
+  const registerWebAuthn = async () => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    if (typeof navigator === 'undefined' || !navigator.credentials?.create || typeof window.PublicKeyCredential === 'undefined') {
+      return { ok: false, error: 'Este navegador no soporta autenticación biométrica WebAuthn.' };
+    }
+    try {
+      const challenge = new Uint8Array(32);
+      crypto.getRandomValues(challenge);
+      const userId = new TextEncoder().encode(data.family?.id || 'fam-rodriguez');
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: 'KidsTaskApp' },
+          user: { id: userId, name: 'parent@kidstaskapp.local', displayName: activeTutor?.name || 'Padres' },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+          authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
+          timeout: 60000
+        }
+      });
+      if (!cred) return { ok: false, error: 'No se completó el registro biométrico.' };
+      const rawId = btoa(String.fromCharCode(...new Uint8Array(cred.rawId)));
+      setData(prev => ({
+        ...prev,
+        family: { ...prev.family, webAuthnCredentialId: rawId }
+      }));
+      return { ok: true, credentialId: rawId };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Error al registrar biometría.' };
+    }
+  };
+
+  const verifyWebAuthn = async () => {
+    const credId = data.family?.webAuthnCredentialId;
+    if (!credId) {
+      return { ok: false, error: 'No hay credencial biométrica registrada en Ajustes del Hogar.' };
+    }
+    if (typeof navigator === 'undefined' || !navigator.credentials?.get) {
+      return { ok: false, error: 'Este navegador no soporta WebAuthn.' };
+    }
+    try {
+      const challenge = new Uint8Array(32);
+      crypto.getRandomValues(challenge);
+      const rawIdBytes = Uint8Array.from(atob(credId), c => c.charCodeAt(0));
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          allowCredentials: [{ id: rawIdBytes, type: 'public-key' }],
+          userVerification: 'required',
+          timeout: 60000
+        }
+      });
+      if (!assertion) return { ok: false, error: 'Verificación biométrica cancelada.' };
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Falló la verificación biométrica.' };
+    }
   };
 
   const logoutToProfileSelect = () => {
@@ -102,37 +300,25 @@ export const AppProvider = ({ children }) => {
   // ----------------------------------------------------
   // HELPERS FOR POINTS, LEVELS & TEMPORAL SCHEDULING
   // ----------------------------------------------------
-  const calculateLevel = (totalPoints) => {
-    if (totalPoints >= 1000) return 'Nivel 5 • Maestro Legendario';
-    if (totalPoints >= 500) return 'Nivel 4 • Campeón';
-    if (totalPoints >= 250) return 'Nivel 3 • Aventurero';
-    if (totalPoints >= 100) return 'Nivel 2 • Explorador';
-    return 'Nivel 1 • Principiante';
+  const calculateLevel = (totalPoints) => calculateLevelFromPoints(totalPoints);
+
+  const isAssignmentPausedNow = (assignment, targetDateStr = getTodayStr()) => {
+    return Boolean(assignment?.isPaused && assignment?.pausedUntil && assignment.pausedUntil > targetDateStr);
   };
 
-  const updateChildPointsAndLevel = (children, childId, deltaPoints, countsTowardsLevel = true) => {
-    return children.map(c => {
-      if (c.id === childId) {
-        const newCurrent = Math.max(0, c.currentPoints + deltaPoints);
-        const currentTotal = c.totalPointsEarned ?? c.currentPoints;
-        const newTotal = countsTowardsLevel ? Math.max(0, currentTotal + deltaPoints) : currentTotal;
-        return {
-          ...c,
-          currentPoints: newCurrent,
-          totalPointsEarned: newTotal,
-          level: calculateLevel(newTotal)
-        };
-      }
-      return c;
-    });
+  const isAssignmentSkippedOnDate = (assignment, targetDateStr = getTodayStr()) => {
+    return assignment?.skippedDate === targetDateStr;
   };
 
   const shouldScheduleApplyOnDate = (assignment, targetDateStr) => {
     if (!assignment) return false;
-    if (assignment.skippedDate === targetDateStr) return false;
-    if (assignment.isPaused && assignment.pausedUntil && assignment.pausedUntil > targetDateStr) return false;
+    if (isAssignmentSkippedOnDate(assignment, targetDateStr)) return false;
+    if (isAssignmentPausedNow(assignment, targetDateStr)) return false;
     const type = assignment.scheduleType || 'daily';
-    if (type === 'today' || type === 'daily') return true;
+    if (type === 'daily') return true;
+    if (type === 'today') {
+      return !assignment.scheduleDetails || assignment.scheduleDetails === targetDateStr;
+    }
     const targetDate = new Date(targetDateStr + 'T12:00:00');
     const dayOfWeek = targetDate.getDay();
     if (type === 'weekdays') return dayOfWeek >= 1 && dayOfWeek <= 5;
@@ -140,13 +326,17 @@ export const AppProvider = ({ children }) => {
       const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
       const dayName = dayNames[dayOfWeek];
       const details = assignment.scheduleDetails || '';
-      return details.includes(dayName);
+      return Array.isArray(details) ? details.includes(dayName) : details.includes(dayName);
     }
     if (type === 'specific_date') {
       return assignment.scheduleDetails === targetDateStr;
     }
     if (type === 'date_range') {
-      const parts = (assignment.scheduleDetails || '').split(' al ');
+      if (typeof assignment.scheduleDetails === 'object' && assignment.scheduleDetails !== null) {
+        const { start, end } = assignment.scheduleDetails;
+        return (!start || targetDateStr >= start) && (!end || targetDateStr <= end);
+      }
+      const parts = String(assignment.scheduleDetails || '').split(' al ');
       if (parts.length === 2) {
         return targetDateStr >= parts[0].trim() && targetDateStr <= parts[1].trim();
       }
@@ -163,11 +353,11 @@ export const AppProvider = ({ children }) => {
   const markTaskAsRequestedByKid = (assignmentId) => {
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    
+
     setData(prev => ({
       ...prev,
       todayAssignments: prev.todayAssignments.map(asg => {
-        if (asg.id === assignmentId) {
+        if (asg.id === assignmentId && asg.approvalMode !== 'parent_only') {
           return {
             ...asg,
             status: 'requested',
@@ -183,48 +373,43 @@ export const AppProvider = ({ children }) => {
 
   // Parent approves single task
   const approveTask = (assignmentId) => {
-    let taskPoints = 0;
-    let targetChildId = null;
+    if (activeRole !== 'parent') return;
 
     setData(prev => {
       const task = prev.todayAssignments.find(a => a.id === assignmentId);
-      if (!task) return prev;
-      taskPoints = task.points;
-      targetChildId = task.childId;
-      const todayStr = new Date().toISOString().split('T')[0];
+      if (!task || task.status === 'approved') return prev;
+      const todayStr = getTodayStr();
 
-      const updatedAssignments = prev.todayAssignments.map(asg => {
-        if (asg.id === assignmentId) {
-          return {
-            ...asg,
-            status: 'approved',
-            approvedBy: activeTutor?.name || 'Papás'
-          };
-        }
-        return asg;
-      });
-
-      const updatedChildren = updateChildPointsAndLevel(prev.children, targetChildId, taskPoints, true);
+      const updatedAssignments = prev.todayAssignments.map(asg =>
+        asg.id === assignmentId
+          ? {
+              ...asg,
+              status: 'approved',
+              completedAt: asg.completedAt || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              approvedBy: activeTutor?.name || 'Papás'
+            }
+          : asg
+      );
 
       const newTx = {
         id: `tx-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
         familyId: prev.family?.id || 'fam-1',
-        childId: targetChildId,
+        childId: task.childId,
         type: 'task_reward',
-        points: taskPoints,
+        points: task.points,
         reason: `Aprobación de tarea: ${task.title}`,
         date: todayStr,
         timestamp: new Date().toISOString(),
         actor: activeTutor?.name || 'Papás',
-        isReversed: false
+        isReversed: false,
+        sourceRefId: task.id
       };
 
-      return {
+      return reconcileWithLedger({
         ...prev,
         todayAssignments: updatedAssignments,
-        children: updatedChildren,
         transactions: [...(prev.transactions || []), newTx]
-      };
+      }, todayStr);
     });
 
     triggerConfetti();
@@ -232,19 +417,18 @@ export const AppProvider = ({ children }) => {
 
   // Parent rejects single task
   const rejectTask = (assignmentId) => {
+    if (activeRole !== 'parent') return;
     setData(prev => ({
       ...prev,
-      todayAssignments: prev.todayAssignments.map(asg => {
-        if (asg.id === assignmentId) {
-          return { ...asg, status: 'pending' };
-        }
-        return asg;
-      })
+      todayAssignments: prev.todayAssignments.map(asg =>
+        asg.id === assignmentId ? { ...asg, status: 'pending' } : asg
+      )
     }));
   };
 
   // Parent direct toggle (check/uncheck on ChildDailyControlView)
   const toggleTaskDirectly = (assignmentId) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       const task = prev.todayAssignments.find(a => a.id === assignmentId);
       if (!task) return prev;
@@ -252,21 +436,18 @@ export const AppProvider = ({ children }) => {
       const isApproved = task.status === 'approved';
       const pointsDiff = isApproved ? -task.points : task.points;
       const newStatus = isApproved ? 'pending' : 'approved';
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getTodayStr();
 
-      const updatedAssignments = prev.todayAssignments.map(asg => {
-        if (asg.id === assignmentId) {
-          return {
-            ...asg,
-            status: newStatus,
-            approvedBy: isApproved ? null : (activeTutor?.name || 'Papás'),
-            completedAt: isApproved ? null : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          };
-        }
-        return asg;
-      });
-
-      const updatedChildren = updateChildPointsAndLevel(prev.children, task.childId, pointsDiff, true);
+      const updatedAssignments = prev.todayAssignments.map(asg =>
+        asg.id === assignmentId
+          ? {
+              ...asg,
+              status: newStatus,
+              approvedBy: isApproved ? null : (activeTutor?.name || 'Papás'),
+              completedAt: isApproved ? null : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            }
+          : asg
+      );
 
       const newTx = {
         id: `tx-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
@@ -278,28 +459,27 @@ export const AppProvider = ({ children }) => {
         date: todayStr,
         timestamp: new Date().toISOString(),
         actor: activeTutor?.name || 'Papás',
-        isReversed: false
+        isReversed: false,
+        sourceRefId: task.id
       };
 
-      return {
+      return reconcileWithLedger({
         ...prev,
         todayAssignments: updatedAssignments,
-        children: updatedChildren,
         transactions: [...(prev.transactions || []), newTx]
-      };
+      }, todayStr);
     });
   };
 
   // Approve all pending tasks
   const approveAllPendingTasks = () => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
-      let pointsToAddByChild = {};
       const newTransactions = [];
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getTodayStr();
 
       const updatedAssignments = prev.todayAssignments.map(asg => {
         if (asg.status === 'requested') {
-          pointsToAddByChild[asg.childId] = (pointsToAddByChild[asg.childId] || 0) + asg.points;
           newTransactions.push({
             id: `tx-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
             familyId: prev.family?.id || 'fam-1',
@@ -310,7 +490,8 @@ export const AppProvider = ({ children }) => {
             date: todayStr,
             timestamp: new Date().toISOString(),
             actor: activeTutor?.name || 'Papás',
-            isReversed: false
+            isReversed: false,
+            sourceRefId: asg.id
           });
           return {
             ...asg,
@@ -321,27 +502,24 @@ export const AppProvider = ({ children }) => {
         return asg;
       });
 
-      let updatedChildren = [...prev.children];
-      Object.entries(pointsToAddByChild).forEach(([cId, add]) => {
-        updatedChildren = updateChildPointsAndLevel(updatedChildren, cId, add, true);
-      });
-
-      return {
+      return reconcileWithLedger({
         ...prev,
         todayAssignments: updatedAssignments,
-        children: updatedChildren,
         transactions: [...(prev.transactions || []), ...newTransactions]
-      };
+      }, todayStr);
     });
 
     triggerConfetti();
   };
 
-  // Reorder task within child's day (drag or arrow buttons)
+  // Reorder task within child's day (arrow buttons)
   const moveTaskOrder = (assignmentId, direction) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
+      const targetTask = prev.todayAssignments.find(a => a.id === assignmentId);
+      const targetChildId = targetTask?.childId || activeChildControlId;
       const childTasks = prev.todayAssignments
-        .filter(a => a.childId === activeChildControlId)
+        .filter(a => a.childId === targetChildId)
         .sort((a, b) => a.orderIndex - b.orderIndex);
 
       const index = childTasks.findIndex(a => a.id === assignmentId);
@@ -350,25 +528,61 @@ export const AppProvider = ({ children }) => {
       const targetIndex = direction === 'up' ? index - 1 : index + 1;
       if (targetIndex < 0 || targetIndex >= childTasks.length) return prev;
 
-      // Swap orderIndex
-      const tempOrder = childTasks[index].orderIndex;
-      childTasks[index].orderIndex = childTasks[targetIndex].orderIndex;
-      childTasks[targetIndex].orderIndex = tempOrder;
+      const swapped = [...childTasks];
+      const [moved] = swapped.splice(index, 1);
+      swapped.splice(targetIndex, 0, moved);
+
+      const reindexed = swapped.map((t, idx) => ({ ...t, orderIndex: idx + 1 }));
 
       const updatedAssignments = prev.todayAssignments.map(asg => {
-        const matched = childTasks.find(ct => ct.id === asg.id);
-        return matched ? { ...asg, orderIndex: matched.orderIndex } : asg;
+        const matched = reindexed.find(ct => ct.id === asg.id);
+        return matched || asg;
       });
 
+      return { ...prev, todayAssignments: updatedAssignments };
+    });
+  };
+
+  // Reorder tasks by ordered array of IDs (Drag & Drop REQ-TASK-002)
+  const reorderTasks = (childId, orderedTaskIds) => {
+    if (activeRole !== 'parent') return;
+    if (!Array.isArray(orderedTaskIds) || orderedTaskIds.length === 0) return;
+    setData(prev => {
+      const orderMap = new Map(orderedTaskIds.map((id, idx) => [id, idx + 1]));
       return {
         ...prev,
-        todayAssignments: updatedAssignments
+        todayAssignments: prev.todayAssignments.map(asg => {
+          if (asg.childId === childId && orderMap.has(asg.id)) {
+            return { ...asg, orderIndex: orderMap.get(asg.id) };
+          }
+          return asg;
+        })
       };
     });
   };
 
-  // Delete task from child's day and renormalize orderIndex
+  // Quick inline edit of a daily task without mutating masterTasks (REQ-TASK-009)
+  const editDailyTask = (assignmentId, updates) => {
+    if (activeRole !== 'parent') return;
+    setData(prev => ({
+      ...prev,
+      todayAssignments: prev.todayAssignments.map(asg => {
+        if (asg.id === assignmentId) {
+          return {
+            ...asg,
+            title: updates.title !== undefined ? updates.title : asg.title,
+            points: updates.points !== undefined ? Math.max(0, Number(updates.points) || 0) : asg.points,
+            note: updates.note !== undefined ? updates.note : asg.note
+          };
+        }
+        return asg;
+      })
+    }));
+  };
+
+  // Delete task from child's day and renormalize orderIndex (1..N)
   const removeTaskFromDay = (assignmentId) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       const taskToRemove = prev.todayAssignments.find(a => a.id === assignmentId);
       const filtered = prev.todayAssignments.filter(a => a.id !== assignmentId);
@@ -378,8 +592,7 @@ export const AppProvider = ({ children }) => {
         .filter(a => a.childId === taskToRemove.childId)
         .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
 
-      let counter = 1;
-      const reindexedChildTasks = childTasks.map(t => ({ ...t, orderIndex: counter++ }));
+      const reindexedChildTasks = childTasks.map((t, idx) => ({ ...t, orderIndex: idx + 1 }));
 
       const updatedAssignments = filtered.map(a => {
         if (a.childId === taskToRemove.childId) {
@@ -389,23 +602,22 @@ export const AppProvider = ({ children }) => {
         return a;
       });
 
-      return {
-        ...prev,
-        todayAssignments: updatedAssignments
-      };
+      return { ...prev, todayAssignments: updatedAssignments };
     });
   };
 
   // Add a quick one-off task directly to child's day
   const addQuickTaskToChildDay = (childId, taskData) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       const childTasks = prev.todayAssignments.filter(a => a.childId === childId);
       const currentMax = childTasks.reduce((max, a) => Math.max(max, a.orderIndex || 0), 0);
       const nextOrder = currentMax + 1;
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getTodayStr();
 
       const newTask = {
         id: `asg-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+        familyId: prev.family?.id || 'fam-1',
         childId,
         masterTaskId: taskData.masterTaskId || null,
         date: todayStr,
@@ -416,7 +628,8 @@ export const AppProvider = ({ children }) => {
         orderIndex: nextOrder,
         status: 'pending',
         note: taskData.note || '',
-        completedAt: null
+        completedAt: null,
+        instanceTag: taskData.instanceTag || null
       };
 
       return {
@@ -433,7 +646,7 @@ export const AppProvider = ({ children }) => {
   const checkDuplicatesForRoutine = (childId, routineId) => {
     const routine = data.masterRoutines.find(r => r.id === routineId);
     if (!routine) return [];
-    
+
     const existingTitles = data.todayAssignments
       .filter(a => a.childId === childId)
       .map(a => a.title.toLowerCase().trim());
@@ -453,42 +666,45 @@ export const AppProvider = ({ children }) => {
   };
 
   const injectRoutine = (childId, routineId, allowDuplicates = false) => {
+    if (activeRole !== 'parent') return;
     const routine = data.masterRoutines.find(r => r.id === routineId);
     if (!routine) return;
 
     setData(prev => {
-      const existingTitles = prev.todayAssignments
-        .filter(a => a.childId === childId)
-        .map(a => a.title.toLowerCase().trim());
+      const existingForChild = prev.todayAssignments.filter(a => a.childId === childId);
+      const existingTitles = existingForChild.map(a => a.title.toLowerCase().trim());
+      const currentMaxOrder = existingForChild.reduce((max, a) => Math.max(max, a.orderIndex || 0), 0);
 
-      const currentMaxOrder = prev.todayAssignments
-        .filter(a => a.childId === childId)
-        .reduce((max, a) => Math.max(max, a.orderIndex || 0), 0);
-
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getTodayStr();
       let addedCount = 0;
       const newAssignments = [];
 
       routine.tasks.forEach((t, i) => {
-        const isDuplicate = existingTitles.includes(t.title.toLowerCase().trim());
-        if (isDuplicate && !allowDuplicates) {
-          return; // Skip duplicate
+        const matchCount = existingTitles.filter(et => et === t.title.toLowerCase().trim()).length;
+        if (matchCount > 0 && !allowDuplicates) {
+          return;
         }
+
+        const matchedMaster = prev.masterTasks.find(
+          mt => mt.id === t.masterTaskId || mt.title.toLowerCase().trim() === t.title.toLowerCase().trim()
+        );
 
         addedCount++;
         newAssignments.push({
           id: `asg-${Date.now()}-${i}`,
+          familyId: prev.family?.id || 'fam-1',
           childId,
-          masterTaskId: t.masterTaskId || null,
+          masterTaskId: t.masterTaskId || matchedMaster?.id || null,
           date: todayStr,
           title: t.title,
           points: t.points,
-          approvalMode: 'kid_request',
+          approvalMode: matchedMaster?.defaultApprovalMode || 'kid_request',
           iconSvg: t.iconSvg || '🌟',
           orderIndex: currentMaxOrder + addedCount,
           status: 'pending',
           note: `De rutina: ${routine.title}`,
-          completedAt: null
+          completedAt: null,
+          instanceTag: matchCount > 0 ? `instance_${matchCount + 1}` : null
         });
       });
 
@@ -500,23 +716,25 @@ export const AppProvider = ({ children }) => {
   };
 
   // Assign master task directly
-  const assignMasterTaskToChild = (childId, masterTaskId, customSchedule = 'today', scheduleDetails = '') => {
+  const assignMasterTaskToChild = (childId, masterTaskId, customSchedule = 'today', scheduleDetails = '', allowDuplicate = true) => {
+    if (activeRole !== 'parent') return;
     const masterTask = data.masterTasks.find(mt => mt.id === masterTaskId);
     if (!masterTask) return;
 
     let scheduleText = 'Para el Día Actual (Hoy)';
     if (customSchedule === 'daily') scheduleText = 'Diaria continua';
-    else if (customSchedule === 'weekdays') scheduleText = 'Días de Escuela (L-V)';
+    else if (customSchedule === 'weekdays') scheduleText = 'Lunes a Viernes';
     else if (customSchedule === 'weekly') scheduleText = scheduleDetails ? `Semanal (${scheduleDetails})` : 'Semanal (Días Fijos)';
     else if (customSchedule === 'specific_date') scheduleText = `Fecha (${scheduleDetails})`;
     else if (customSchedule === 'date_range') scheduleText = `Período (${scheduleDetails})`;
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getTodayStr();
+    const effectiveDetails = customSchedule === 'today' && !scheduleDetails ? todayStr : scheduleDetails;
     const assignmentRule = {
       childId,
       scheduleType: customSchedule,
       scheduleText,
-      scheduleDetails,
+      scheduleDetails: effectiveDetails,
       isPaused: false,
       pausedUntil: null,
       skippedDate: null
@@ -535,26 +753,28 @@ export const AppProvider = ({ children }) => {
         return mt;
       });
 
-      return {
-        ...prev,
-        masterTasks: updatedMasterTasks
-      };
+      return { ...prev, masterTasks: updatedMasterTasks };
     });
 
-    if (shouldScheduleApplyOnDate(assignmentRule, todayStr)) {
+    if (allowDuplicate && shouldScheduleApplyOnDate(assignmentRule, todayStr)) {
+      const existingCount = data.todayAssignments.filter(
+        a => a.childId === childId && a.title.toLowerCase().trim() === masterTask.title.toLowerCase().trim()
+      ).length;
       addQuickTaskToChildDay(childId, {
         title: masterTask.title,
         points: masterTask.defaultPoints,
         approvalMode: masterTask.defaultApprovalMode,
         iconSvg: masterTask.iconSvg,
         note: masterTask.description,
-        masterTaskId: masterTask.id
+        masterTaskId: masterTask.id,
+        instanceTag: existingCount > 0 ? `instance_${existingCount + 1}` : null
       });
     }
   };
 
   const unassignChildFromTask = (masterTaskId, childId, options = {}) => {
-    const scope = options.scope || 'permanent'; // 'today' | 'pause' | 'permanent'
+    if (activeRole !== 'parent') return;
+    const scope = options.scope || 'permanent';
     const pauseDays = options.pauseDays || 3;
     const pausedUntil = options.pausedUntil || options.pauseUntil || '';
 
@@ -562,7 +782,6 @@ export const AppProvider = ({ children }) => {
       const masterTask = prev.masterTasks.find(mt => mt.id === masterTaskId);
       const taskTitle = masterTask ? masterTask.title : '';
 
-      // Helper to filter out today's unapproved task instance if unassigned/paused
       const removeTodayUnapproved = (assignments) => {
         return assignments.filter(asg => {
           const isTargetChild = asg.childId === childId;
@@ -575,7 +794,6 @@ export const AppProvider = ({ children }) => {
         });
       };
 
-      // 1. Permanent removal
       if (scope === 'permanent') {
         const updatedMasterTasks = prev.masterTasks.map(mt => {
           if (mt.id === masterTaskId) {
@@ -594,9 +812,8 @@ export const AppProvider = ({ children }) => {
         };
       }
 
-      // 2. Only for today
       if (scope === 'today') {
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = getTodayStr();
         const updatedMasterTasks = prev.masterTasks.map(mt => {
           if (mt.id === masterTaskId) {
             return {
@@ -604,8 +821,8 @@ export const AppProvider = ({ children }) => {
               assignedChildren: (mt.assignedChildren || []).map(ac => {
                 if ((ac.childId || ac) === childId) {
                   return typeof ac === 'object'
-                    ? { ...ac, skippedDate: todayStr, skippedToday: true }
-                    : { childId: ac, skippedDate: todayStr, skippedToday: true };
+                    ? { ...ac, skippedDate: todayStr }
+                    : { childId: ac, skippedDate: todayStr };
                 }
                 return ac;
               })
@@ -621,7 +838,6 @@ export const AppProvider = ({ children }) => {
         };
       }
 
-      // 3. Pause for N days
       if (scope === 'pause') {
         const updatedMasterTasks = prev.masterTasks.map(mt => {
           if (mt.id === masterTaskId) {
@@ -657,51 +873,58 @@ export const AppProvider = ({ children }) => {
 
   // Master Tasks CRUD
   const saveMasterTask = (taskData) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       if (taskData.id) {
-        // Edit
         return {
           ...prev,
           masterTasks: prev.masterTasks.map(mt => mt.id === taskData.id ? { ...mt, ...taskData } : mt)
         };
-      } else {
-        // New
-        const newTask = {
-          ...taskData,
-          id: `mt-${Date.now()}`,
-          defaultPoints: Number(taskData.defaultPoints) || 20,
-          defaultApprovalMode: taskData.defaultApprovalMode || 'kid_request',
-          iconSvg: taskData.iconSvg || '🎯',
-          category: taskData.category || 'Hogar',
-          description: taskData.description || '',
-          assignedChildren: []
-        };
-        return {
-          ...prev,
-          masterTasks: [...prev.masterTasks, newTask]
-        };
       }
+      const newTask = {
+        ...taskData,
+        id: `mt-${Date.now()}`,
+        familyId: prev.family?.id || 'fam-1',
+        defaultPoints: Number(taskData.defaultPoints) || 20,
+        defaultApprovalMode: taskData.defaultApprovalMode || 'kid_request',
+        iconSvg: taskData.iconSvg || '🎯',
+        category: taskData.category || 'Hogar',
+        description: taskData.description || '',
+        assignedChildren: []
+      };
+      return {
+        ...prev,
+        masterTasks: [...prev.masterTasks, newTask]
+      };
     });
   };
 
   const deleteMasterTask = (id) => {
+    if (activeRole !== 'parent') return;
     setData(prev => ({
       ...prev,
       masterTasks: prev.masterTasks.filter(mt => mt.id !== id)
     }));
   };
 
-  // Master Routines CRUD
+  // Master Routines CRUD (preserves masterTaskId!)
   const saveMasterRoutine = (routineData) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
-      // Ensure all tasks from the routine exist in masterTasks [REQ-LIB-010]
-      const existingTaskTitles = prev.masterTasks.map(mt => mt.title.toLowerCase().trim());
+      const existingMap = new Map(
+        prev.masterTasks.map(mt => [mt.title.toLowerCase().trim(), mt.id])
+      );
       const newMasterTasksToAdd = [];
-      (routineData.tasks || []).forEach(rt => {
-        if (!existingTaskTitles.includes(rt.title.toLowerCase().trim())) {
-          existingTaskTitles.push(rt.title.toLowerCase().trim());
+
+      const normalizedRoutineTasks = (routineData.tasks || []).map((rt, idx) => {
+        const key = rt.title.toLowerCase().trim();
+        let mId = rt.masterTaskId || existingMap.get(key);
+        if (!mId) {
+          mId = `mt-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 4)}`;
+          existingMap.set(key, mId);
           newMasterTasksToAdd.push({
-            id: rt.masterTaskId || `mt-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+            id: mId,
+            familyId: prev.family?.id || 'fam-1',
             title: rt.title,
             defaultPoints: rt.points || 15,
             defaultApprovalMode: 'kid_request',
@@ -711,6 +934,7 @@ export const AppProvider = ({ children }) => {
             assignedChildren: []
           });
         }
+        return { ...rt, masterTaskId: mId, orderIndex: rt.orderIndex || idx + 1 };
       });
 
       const updatedMasterTasks = [...prev.masterTasks, ...newMasterTasksToAdd];
@@ -719,27 +943,30 @@ export const AppProvider = ({ children }) => {
         return {
           ...prev,
           masterTasks: updatedMasterTasks,
-          masterRoutines: prev.masterRoutines.map(r => r.id === routineData.id ? { ...r, ...routineData } : r)
-        };
-      } else {
-        const newRoutine = {
-          ...routineData,
-          id: `mr-${Date.now()}`,
-          icon: routineData.icon || '🚀',
-          tasks: routineData.tasks || [],
-          assignedChildren: routineData.assignedChildren || ['child-mateo', 'child-sofia'],
-          scheduleType: routineData.scheduleType || 'daily'
-        };
-        return {
-          ...prev,
-          masterTasks: updatedMasterTasks,
-          masterRoutines: [...prev.masterRoutines, newRoutine]
+          masterRoutines: prev.masterRoutines.map(r =>
+            r.id === routineData.id ? { ...r, ...routineData, tasks: normalizedRoutineTasks } : r
+          )
         };
       }
+      const newRoutine = {
+        ...routineData,
+        id: `mr-${Date.now()}`,
+        familyId: prev.family?.id || 'fam-1',
+        icon: routineData.icon || '🚀',
+        tasks: normalizedRoutineTasks,
+        assignedChildren: routineData.assignedChildren || prev.children.map(c => c.id),
+        scheduleType: routineData.scheduleType || 'daily'
+      };
+      return {
+        ...prev,
+        masterTasks: updatedMasterTasks,
+        masterRoutines: [...prev.masterRoutines, newRoutine]
+      };
     });
   };
 
   const deleteMasterRoutine = (id) => {
+    if (activeRole !== 'parent') return;
     setData(prev => ({
       ...prev,
       masterRoutines: prev.masterRoutines.filter(r => r.id !== id)
@@ -750,10 +977,14 @@ export const AppProvider = ({ children }) => {
   // REWARDS & REDEMPTIONS & LOCKOUTS
   // ----------------------------------------------------
 
-  // Kid requests reward redemption
   const requestRewardRedemption = (rewardId) => {
     const reward = data.rewards.find(r => r.id === rewardId);
     if (!reward) return;
+
+    // Auto-unlock check if lockUntil expired
+    if (reward.isLocked && (!reward.lockUntil || new Date(reward.lockUntil).getTime() > Date.now())) {
+      return;
+    }
 
     if (activeChild.currentPoints < reward.pointsCost) {
       alert(`¡Te faltan ${reward.pointsCost - activeChild.currentPoints} puntos para este premio! 🚀`);
@@ -779,98 +1010,129 @@ export const AppProvider = ({ children }) => {
     triggerConfetti();
   };
 
-  // Parent authorizes reward redemption
   const authorizeRedemption = (redemptionId) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       const red = prev.pendingRedemptions.find(r => r.id === redemptionId);
       if (!red) return prev;
+      const todayStr = getTodayStr();
+      const actorName = activeTutor?.name || 'Papás';
 
       const updatedRedemptions = prev.pendingRedemptions.filter(r => r.id !== redemptionId);
-      const updatedChildren = prev.children.map(c => {
-        if (c.id === red.childId) {
-          return {
-            ...c,
-            currentPoints: Math.max(0, c.currentPoints - red.pointsCost)
-          };
-        }
-        return c;
-      });
 
       const redemptionTx = {
         id: `tx-red-${Date.now()}`,
+        familyId: prev.family?.id || 'fam-1',
         childId: red.childId,
         type: 'reward_redemption',
         points: -Math.abs(red.pointsCost),
         reason: `Canje de premio: ${red.rewardTitle}`,
-        date: new Date().toISOString().split('T')[0],
+        date: todayStr,
         timestamp: new Date().toISOString(),
-        actor: 'Papá (Juan)',
-        isReversed: false
+        actor: actorName,
+        isReversed: false,
+        sourceRefId: red.id
       };
 
-      return {
+      const existingDate = prev.calendarHistory?.[todayStr] || {};
+      const existingChildDay = existingDate[red.childId] || {
+        status: 'empty',
+        netPoints: 0,
+        penalties: 0,
+        tasks: [],
+        bonuses: [],
+        penaltiesList: [],
+        redemptions: []
+      };
+
+      const historyRedemption = {
+        id: red.id,
+        rewardTitle: red.rewardTitle,
+        pointsCost: red.pointsCost,
+        redeemedAt: red.requestedAt || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        isRefunded: false
+      };
+
+      return reconcileWithLedger({
         ...prev,
         pendingRedemptions: updatedRedemptions,
-        children: updatedChildren,
-        transactions: [...(prev.transactions || []), redemptionTx]
-      };
+        transactions: [...(prev.transactions || []), redemptionTx],
+        calendarHistory: {
+          ...prev.calendarHistory,
+          [todayStr]: {
+            ...existingDate,
+            [red.childId]: {
+              ...existingChildDay,
+              redemptions: [...(existingChildDay.redemptions || []), historyRedemption]
+            }
+          }
+        }
+      }, todayStr);
     });
 
     triggerConfetti();
   };
 
   const denyRedemption = (redemptionId) => {
+    if (activeRole !== 'parent') return;
     setData(prev => ({
       ...prev,
       pendingRedemptions: prev.pendingRedemptions.filter(r => r.id !== redemptionId)
     }));
   };
 
-  // Save / Edit Reward
   const saveReward = (rewardData) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       if (rewardData.id) {
         return {
           ...prev,
           rewards: prev.rewards.map(r => r.id === rewardData.id ? { ...r, ...rewardData } : r)
         };
-      } else {
-        const newReward = {
-          ...rewardData,
-          id: `rew-${Date.now()}`,
-          pointsCost: Number(rewardData.pointsCost) || 100,
-          iconSvg: rewardData.iconSvg || '🎁',
-          isLocked: false,
-          availableFor: rewardData.availableFor || 'all'
-        };
-        return {
-          ...prev,
-          rewards: [...prev.rewards, newReward]
-        };
       }
+      const newReward = {
+        ...rewardData,
+        id: `rew-${Date.now()}`,
+        familyId: prev.family?.id || 'fam-1',
+        pointsCost: Number(rewardData.pointsCost) || 100,
+        iconSvg: rewardData.iconSvg || '🎁',
+        isLocked: false,
+        availableFor: rewardData.availableFor || ['all']
+      };
+      return {
+        ...prev,
+        rewards: [...prev.rewards, newReward]
+      };
     });
   };
 
   const deleteReward = (id) => {
+    if (activeRole !== 'parent') return;
     setData(prev => ({
       ...prev,
       rewards: prev.rewards.filter(r => r.id !== id)
     }));
   };
 
-  // Lock / Unlock Reward
+  // Lock / Unlock Reward (preserves null for indefinite locks)
   const toggleRewardLock = (rewardId, lockConfig = {}) => {
+    if (activeRole !== 'parent') return;
     setData(prev => ({
       ...prev,
       rewards: prev.rewards.map(r => {
         if (r.id === rewardId) {
           const isCurrentlyLocked = r.isLocked;
+          if (isCurrentlyLocked) {
+            return { ...r, isLocked: false, lockUntil: null, lockReason: null, lockDuration: null };
+          }
+          const isIndefinite = lockConfig.lockUntil === null || lockConfig.lockDuration === 'Indefinido';
+          const defaultUntil = new Date(Date.now() + 2 * 86400000).toISOString();
           return {
             ...r,
-            isLocked: !isCurrentlyLocked,
-            lockUntil: !isCurrentlyLocked ? lockConfig.lockUntil || '2026-08-28' : null,
-            lockReason: !isCurrentlyLocked ? lockConfig.lockReason || 'Restricción parental temporal' : null,
-            lockDuration: !isCurrentlyLocked ? lockConfig.lockDuration || '2 días' : null
+            isLocked: true,
+            lockUntil: isIndefinite ? null : (lockConfig.lockUntil || defaultUntil),
+            lockReason: lockConfig.lockReason || 'Restricción parental temporal',
+            lockDuration: lockConfig.lockDuration || '2 días'
           };
         }
         return r;
@@ -879,11 +1141,11 @@ export const AppProvider = ({ children }) => {
   };
 
   // ----------------------------------------------------
-  // CALENDAR AUDIT & RETROACTIVE CORRECTIONS
+  // CALENDAR AUDIT & RETROACTIVE CORRECTIONS (E-1, E-5)
   // ----------------------------------------------------
 
-  // Modify past validation (toggle between approved and revoked)
   const modifyPastTaskValidation = (dateStr, childId, taskId) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       const dayData = prev.calendarHistory[dateStr]?.[childId];
       if (!dayData) return prev;
@@ -909,7 +1171,6 @@ export const AppProvider = ({ children }) => {
 
       if (!targetTask) return prev;
 
-      // Recalculate day status (full / partial / missed)
       const allApproved = updatedTasks.every(t => t.status === 'approved');
       const anyApproved = updatedTasks.some(t => t.status === 'approved');
       const hasPenalties = ((dayData.penaltiesList?.length || 0) > 0) || ((dayData.penalties || 0) > 0);
@@ -918,49 +1179,31 @@ export const AppProvider = ({ children }) => {
         newStatus = 'full';
       } else if (anyApproved && !hasPenalties) {
         newStatus = 'partial';
-      } else {
-        newStatus = 'missed';
       }
 
-      const isClosedDay = dayData.isClosed || false;
-      let updatedChildren;
-      if (wasApproved && isClosedDay) {
-        // If the day was already closed/liquidated, protect current wallet balance from duplicate subtraction
-        updatedChildren = prev.children.map(c => {
-          if (c.id === childId) {
-            const currentTotal = c.totalPointsEarned ?? c.currentPoints;
-            const newTotal = Math.max(0, currentTotal - targetTask.points);
-            return {
-              ...c,
-              totalPointsEarned: newTotal,
-              level: calculateLevel(newTotal)
-            };
-          }
-          return c;
-        });
-      } else {
-        updatedChildren = updateChildPointsAndLevel(prev.children, childId, pointChange, true);
-      }
+      const todayStr = getTodayStr();
+      // E-1 Caso A: Revocación usa fecha histórica `dateStr` (aislada si el ciclo cerró);
+      // Opción B2 Bono de Justicia: Validación olvidada usa `todayStr` para premiar en ciclo activo.
+      const txDate = wasApproved ? dateStr : todayStr;
 
-      const todayStr = new Date().toISOString().split('T')[0];
       const newTx = {
         id: `tx-retro-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
         familyId: prev.family?.id || 'fam-1',
         childId,
-        type: wasApproved ? 'audit_revoke' : 'retroactive_task_reward',
+        type: 'retroactive_adjustment',
         points: pointChange,
         reason: wasApproved
           ? `Revocación retroactiva de tarea: ${targetTask.title} (${dateStr})`
-          : `Validación retroactiva de tarea: ${targetTask.title} (${dateStr})`,
-        date: todayStr,
+          : `Bono de justicia: tarea validada (${targetTask.title} - ${dateStr})`,
+        date: txDate,
         timestamp: new Date().toISOString(),
         actor: activeTutor?.name || 'Papás',
-        isReversed: false
+        isReversed: false,
+        sourceRefId: targetTask.id
       };
 
-      return {
+      return reconcileWithLedger({
         ...prev,
-        children: updatedChildren,
         transactions: [...(prev.transactions || []), newTx],
         calendarHistory: {
           ...prev.calendarHistory,
@@ -974,11 +1217,10 @@ export const AppProvider = ({ children }) => {
             }
           }
         }
-      };
+      }, todayStr);
     });
   };
 
-  // Dedicated aliases for retroactive operations
   const retroactiveValidateTask = (taskId, childId, dateStr) => {
     modifyPastTaskValidation(dateStr, childId, taskId);
   };
@@ -987,13 +1229,12 @@ export const AppProvider = ({ children }) => {
     modifyPastTaskValidation(dateStr, childId, taskId);
   };
 
-  // Reversal / Refund of past redemption
   const refundPastRedemption = (dateStr, childId, redemptionId) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       const dayData = prev.calendarHistory[dateStr]?.[childId];
       if (!dayData) return prev;
 
-      // Idempotency check: if already refunded, do nothing
       const existing = (dayData.redemptions || []).find(r => r.id === redemptionId);
       if (!existing || existing.isRefunded) return prev;
 
@@ -1008,10 +1249,8 @@ export const AppProvider = ({ children }) => {
         return r;
       });
 
-      // Refund restores wallet points (currentPoints), but does NOT increase totalPointsEarned
-      const updatedChildren = updateChildPointsAndLevel(prev.children, childId, refundPoints, false);
-
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getTodayStr();
+      const actorName = activeTutor?.name || 'Papás';
       const refundTx = {
         id: `tx-refund-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
         familyId: prev.family?.id || 'fam-1',
@@ -1021,21 +1260,25 @@ export const AppProvider = ({ children }) => {
         reason: `Reembolso de canje: ${targetRedemption.rewardTitle} (${dateStr})`,
         date: todayStr,
         timestamp: new Date().toISOString(),
-        actor: activeTutor?.name || 'Papás',
-        isReversed: false
+        actor: actorName,
+        isReversed: false,
+        sourceRefId: redemptionId
       };
 
-      // Mark original transaction as isReversed if present
       const updatedTransactions = (prev.transactions || []).map(tx => {
-        if (tx.childId === childId && tx.type === 'reward_redemption' && tx.reason?.includes(targetRedemption.rewardTitle)) {
-          return { ...tx, isReversed: true };
+        if (
+          tx.childId === childId &&
+          tx.type === 'reward_redemption' &&
+          !tx.isReversed &&
+          (tx.sourceRefId === redemptionId || tx.reason?.includes(targetRedemption.rewardTitle))
+        ) {
+          return { ...tx, isReversed: true, reversedBy: actorName };
         }
         return tx;
       });
 
-      return {
+      return reconcileWithLedger({
         ...prev,
-        children: updatedChildren,
         transactions: [...updatedTransactions, refundTx],
         calendarHistory: {
           ...prev.calendarHistory,
@@ -1047,7 +1290,7 @@ export const AppProvider = ({ children }) => {
             }
           }
         }
-      };
+      }, todayStr);
     });
   };
 
@@ -1055,8 +1298,8 @@ export const AppProvider = ({ children }) => {
     refundPastRedemption(dateStr, childId, redemptionId);
   };
 
-  // Reversal of past bonus or penalty
   const revertPastBonusOrPenalty = (dateStr, childId, itemId, itemType) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       const dayData = prev.calendarHistory[dateStr]?.[childId];
       if (!dayData) return prev;
@@ -1065,50 +1308,54 @@ export const AppProvider = ({ children }) => {
       let reasonText = '';
       let updatedBonuses = dayData.bonuses || [];
       let updatedPenaltiesList = dayData.penaltiesList || [];
+      const actorName = activeTutor?.name || 'Papás';
 
       if (itemType === 'bonus') {
         const targetBonus = updatedBonuses.find(b => b.id === itemId);
         if (!targetBonus || targetBonus.isReversed) return prev;
         pointDelta = -Math.abs(targetBonus.points);
         reasonText = `Anulación de bono: ${targetBonus.reason || 'Bono'} (${dateStr})`;
-        updatedBonuses = updatedBonuses.map(b => b.id === itemId ? { ...b, isReversed: true } : b);
+        updatedBonuses = updatedBonuses.map(b => b.id === itemId ? { ...b, isReversed: true, reversedBy: actorName } : b);
       } else if (itemType === 'penalty') {
         const targetPenalty = updatedPenaltiesList.find(p => p.id === itemId);
         if (!targetPenalty || targetPenalty.isReversed) return prev;
         pointDelta = Math.abs(targetPenalty.points);
         reasonText = `Anulación de sanción: ${targetPenalty.reason || 'Sanción'} (${dateStr})`;
-        updatedPenaltiesList = updatedPenaltiesList.map(p => p.id === itemId ? { ...p, isReversed: true } : p);
+        updatedPenaltiesList = updatedPenaltiesList.map(p => p.id === itemId ? { ...p, isReversed: true, reversedBy: actorName } : p);
       } else {
         return prev;
       }
 
-      const countsTowardsLevel = itemType === 'bonus';
-      const updatedChildren = updateChildPointsAndLevel(prev.children, childId, pointDelta, countsTowardsLevel);
-
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getTodayStr();
       const revertTx = {
         id: `tx-revert-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
         familyId: prev.family?.id || 'fam-1',
         childId,
-        type: 'reversal',
+        type: 'retroactive_adjustment',
         points: pointDelta,
         reason: reasonText,
         date: todayStr,
         timestamp: new Date().toISOString(),
-        actor: activeTutor?.name || 'Papás',
-        isReversed: false
+        actor: actorName,
+        isReversed: false,
+        sourceRefId: itemId,
+        affectsTotalEarned: itemType === 'bonus'
       };
+
+      const remainingPenalties = updatedPenaltiesList
+        .filter(p => !p.isReversed)
+        .reduce((sum, p) => sum + Math.abs(p.points || 0), 0);
 
       const updatedHistoryDay = {
         ...dayData,
         bonuses: updatedBonuses,
         penaltiesList: updatedPenaltiesList,
+        penalties: remainingPenalties,
         netPoints: (dayData.netPoints || 0) + pointDelta
       };
 
-      return {
+      return reconcileWithLedger({
         ...prev,
-        children: updatedChildren,
         transactions: [...(prev.transactions || []), revertTx],
         calendarHistory: {
           ...prev.calendarHistory,
@@ -1117,7 +1364,7 @@ export const AppProvider = ({ children }) => {
             [childId]: updatedHistoryDay
           }
         }
-      };
+      }, todayStr);
     });
   };
 
@@ -1125,8 +1372,9 @@ export const AppProvider = ({ children }) => {
   // QUICK POINTS (BONUSES & PENALTIES) & GAMIFICATION
   // ----------------------------------------------------
   const applyQuickPoints = (childId, points, reason, isBonus = true) => {
+    if (activeRole !== 'parent') return;
     const delta = isBonus ? Math.abs(points) : -Math.abs(points);
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getTodayStr();
 
     setData(prev => {
       const newTx = {
@@ -1142,13 +1390,10 @@ export const AppProvider = ({ children }) => {
         isReversed: false
       };
 
-      const updatedChildren = updateChildPointsAndLevel(prev.children, childId, delta, isBonus);
-
-      return {
+      return reconcileWithLedger({
         ...prev,
-        children: updatedChildren,
         transactions: [...(prev.transactions || []), newTx]
-      };
+      }, todayStr);
     });
 
     if (isBonus) triggerConfetti();
@@ -1158,8 +1403,8 @@ export const AppProvider = ({ children }) => {
     applyQuickPoints(childId, points, reason, type === 'bonus');
   };
 
-  // Rutina de Cierre de Jornada y Auto-Liquidación (23:59:59)
-  const executeDailyReset = (dateStr = new Date().toISOString().split('T')[0]) => {
+  // Rutina de Cierre de Jornada, Expiración y Auto-Liquidación (23:59:59 / Catch-Up)
+  const executeDailyReset = useCallback((dateStr = getTodayStr()) => {
     setData(prev => {
       const family = prev.family || {};
       const isDailyReset = family.pointsRule === 'daily_reset';
@@ -1168,28 +1413,35 @@ export const AppProvider = ({ children }) => {
       const isSunday = targetDate.getDay() === 0;
       const shouldResetPoints = isDailyReset || (isWeeklyReset && isSunday);
 
-      // 1. Archive todayAssignments into calendarHistory for each child
       const updatedCalendarHistory = { ...prev.calendarHistory };
       const currentHistoryDate = updatedCalendarHistory[dateStr] || {};
       const newHistoryDate = { ...currentHistoryDate };
 
       prev.children.forEach(child => {
-        const childAssignments = (prev.todayAssignments || []).filter(
-          a => a.childId === child.id && (!a.date || a.date === dateStr)
-        );
-
         const existingChildHistory = currentHistoryDate[child.id] || {
           bonuses: [],
           penaltiesList: [],
           redemptions: []
         };
 
+        // Evitar duplicar archivado/netPoints si ya se procesó este cierre
+        if (existingChildHistory._resetProcessed) {
+          newHistoryDate[child.id] = existingChildHistory;
+          return;
+        }
+
+        const childAssignments = (prev.todayAssignments || [])
+          .filter(a => a.childId === child.id && (!a.date || a.date === dateStr))
+          .map(t => (t.status === 'pending' || t.status === 'requested' ? { ...t, status: 'missed' } : t));
+
         const allApproved = childAssignments.length > 0 && childAssignments.every(t => t.status === 'approved');
         const anyApproved = childAssignments.some(t => t.status === 'approved');
         const hasPenalties = ((existingChildHistory.penaltiesList?.length || 0) > 0) || ((existingChildHistory.penalties || 0) > 0);
 
-        let status = 'missed';
-        if (allApproved && !hasPenalties && childAssignments.length > 0) {
+        let status = 'empty';
+        if (childAssignments.length === 0 && !hasPenalties) {
+          status = 'empty';
+        } else if (allApproved && !hasPenalties) {
           status = 'full';
         } else if (anyApproved && !hasPenalties) {
           status = 'partial';
@@ -1206,96 +1458,187 @@ export const AppProvider = ({ children }) => {
           status,
           tasks: childAssignments,
           netPoints: (existingChildHistory.netPoints || 0) + taskPoints,
-          isClosed: true
+          isClosed: shouldResetPoints,
+          _resetProcessed: true
         };
       });
 
       updatedCalendarHistory[dateStr] = newHistoryDate;
 
-      // 2. If points should not be reset, just update calendarHistory
-      if (!shouldResetPoints) {
-        return {
-          ...prev,
-          calendarHistory: updatedCalendarHistory
-        };
+      const existingTxIds = new Set((prev.transactions || []).map(tx => tx.id));
+      const newTransactions = [];
+      const autoLiq = family.autoLiquidation;
+
+      if (shouldResetPoints) {
+        prev.children.forEach(child => {
+          const resetTxId = `tx-reset-${child.id}-${dateStr}`;
+          const pointsAtClose = projectChildFromLedger(
+            child,
+            prev.transactions || [],
+            family.pointsRule,
+            dateStr
+          ).currentPoints;
+          if (pointsAtClose <= 0 || existingTxIds.has(resetTxId)) return;
+
+          const pointsToLiquidate = pointsAtClose;
+          if (autoLiq?.enabled) {
+            let reason = '';
+            if (autoLiq.rewardType === 'money_allowance') {
+              const moneyAmount = (pointsToLiquidate * (autoLiq.conversionRate || 0.1)).toFixed(2);
+              reason = `Auto-canje por cierre de jornada: ${pointsToLiquidate} pts = ${autoLiq.currencySymbol || '$'}${moneyAmount}`;
+            } else {
+              reason = `Auto-canje por cierre de jornada: ${pointsToLiquidate} pts -> Premio: ${autoLiq.customRewardTitle || 'Premio automático'}`;
+            }
+
+            newTransactions.push({
+              id: resetTxId,
+              familyId: family.id || 'fam-1',
+              childId: child.id,
+              type: 'reward_redemption',
+              points: -pointsToLiquidate,
+              reason,
+              date: dateStr,
+              timestamp: new Date().toISOString(),
+              actor: 'Sistema (Cierre Diario)',
+              isReversed: false
+            });
+          } else {
+            newTransactions.push({
+              id: resetTxId,
+              familyId: family.id || 'fam-1',
+              childId: child.id,
+              type: 'points_expiration',
+              points: -pointsToLiquidate,
+              reason: `Expiración de puntos al cierre de ciclo (${dateStr})`,
+              date: dateStr,
+              timestamp: new Date().toISOString(),
+              actor: 'Sistema (Cierre Diario)',
+              isReversed: false
+            });
+          }
+        });
       }
 
-      // 3. Reset points and optionally auto-liquidate
-      const autoLiq = family.autoLiquidation;
-      const newTransactions = [];
-      const updatedChildren = prev.children.map(child => {
-        if (child.currentPoints <= 0) return child;
-
-        const pointsToLiquidate = child.currentPoints;
-
-        if (autoLiq?.enabled) {
-          let reason = '';
-          if (autoLiq.rewardType === 'money_allowance') {
-            const moneyAmount = (pointsToLiquidate * (autoLiq.conversionRate || 0.1)).toFixed(2);
-            reason = `Auto-canje por cierre de jornada: ${pointsToLiquidate} pts = ${autoLiq.currencySymbol || '$'}${moneyAmount}`;
-          } else {
-            reason = `Auto-canje por cierre de jornada: ${pointsToLiquidate} pts -> Premio: ${autoLiq.customRewardTitle || 'Premio automático'}`;
-          }
-
-          newTransactions.push({
-            id: `tx-autoliq-${Date.now()}-${child.id}-${Math.random().toString(36).substr(2, 4)}`,
-            familyId: family.id || 'fam-1',
-            childId: child.id,
-            type: 'reward_redemption',
-            points: -pointsToLiquidate,
-            reason,
-            date: dateStr,
-            timestamp: new Date().toISOString(),
-            actor: 'Sistema (Cierre Diario)',
-            isReversed: false
+      const nextTodayStr = getTodayStr();
+      let nextTodayAssignments = prev.todayAssignments;
+      if (nextTodayStr > dateStr) {
+        // Regenerar tareas del nuevo día desde masterTasks
+        const generated = [];
+        prev.children.forEach(child => {
+          let orderIdx = 1;
+          (prev.masterTasks || []).forEach(mt => {
+            const rule = (mt.assignedChildren || []).find(ac => (ac.childId || ac) === child.id);
+            if (rule && shouldScheduleApplyOnDate(rule, nextTodayStr)) {
+              generated.push({
+                id: `asg-${nextTodayStr}-${child.id}-${mt.id}`,
+                familyId: family.id || 'fam-1',
+                childId: child.id,
+                masterTaskId: mt.id,
+                date: nextTodayStr,
+                title: mt.title,
+                points: mt.defaultPoints,
+                approvalMode: mt.defaultApprovalMode,
+                iconSvg: mt.iconSvg,
+                orderIndex: orderIdx++,
+                status: 'pending',
+                note: mt.description || '',
+                completedAt: null
+              });
+            }
           });
-        }
+        });
+        nextTodayAssignments = generated;
+      }
 
-        return {
-          ...child,
-          currentPoints: 0
-        };
-      });
-
-      return {
+      const nextState = {
         ...prev,
-        children: updatedChildren,
+        lastResetDate: nextTodayStr,
+        todayAssignments: nextTodayAssignments,
         transactions: [...(prev.transactions || []), ...newTransactions],
         calendarHistory: updatedCalendarHistory
       };
+
+      // Si cerramos la misma fecha dateStr en una prueba unitaria manual sin cambiar de día,
+      // proyectar usando el nuevo saldo (0 si se liquidó/expiró)
+      const projected = reconcileWithLedger(nextState, nextTodayStr);
+      if (shouldResetPoints && dateStr === nextTodayStr) {
+        return {
+          ...projected,
+          children: projected.children.map(c => ({ ...c, currentPoints: 0 }))
+        };
+      }
+      return projected;
     });
-  };
+  }, [reconcileWithLedger]);
+
+  // Lazy Catch-Up automático al montar + temporizador 23:59:59 (REQ-GAM-008)
+  useEffect(() => {
+    const todayStr = getTodayStr();
+    if (data.lastResetDate && data.lastResetDate < todayStr) {
+      executeDailyReset(data.lastResetDate);
+    }
+
+    const now = new Date();
+    const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 500);
+    const msUntilEndOfDay = Math.max(1000, endOfDay.getTime() - now.getTime());
+    const timer = setTimeout(() => {
+      executeDailyReset(getTodayStr());
+    }, msUntilEndOfDay);
+
+    return () => clearTimeout(timer);
+  }, [data.lastResetDate, executeDailyReset]);
 
   // ----------------------------------------------------
   // HOUSEHOLD SETTINGS (CHILDREN, TUTORS, PIN, RULES)
   // ----------------------------------------------------
   const saveChild = (childData) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
       if (childData.id) {
         return {
           ...prev,
           children: prev.children.map(c => c.id === childData.id ? { ...c, ...childData } : c)
         };
-      } else {
-        const newChild = {
-          ...childData,
-          id: `child-${Date.now()}`,
-          currentPoints: Number(childData.currentPoints) || 50,
-          level: 'Nivel 1 • Principiante',
-          avatar: childData.avatar || '⭐',
-          colorTheme: childData.colorTheme || '#3B82F6',
-          bgColor: '#EFF6FF',
-          borderColor: '#BFDBFE'
-        };
-        return {
-          ...prev,
-          children: [...prev.children, newChild]
-        };
       }
+      const initialPts = Math.max(0, Number(childData.currentPoints) || 50);
+      const childId = `child-${Date.now()}`;
+      const todayStr = getTodayStr();
+      const newChild = {
+        ...childData,
+        id: childId,
+        familyId: prev.family?.id || 'fam-1',
+        currentPoints: initialPts,
+        totalPointsEarned: initialPts,
+        level: calculateLevelFromPoints(initialPts),
+        avatar: childData.avatar || '⭐',
+        colorTheme: childData.colorTheme || '#3B82F6',
+        bgColor: '#EFF6FF',
+        borderColor: '#BFDBFE'
+      };
+      const seedTx = initialPts > 0
+        ? [{
+            id: `tx-init-${childId}`,
+            familyId: prev.family?.id || 'fam-1',
+            childId,
+            type: 'bonus',
+            points: initialPts,
+            reason: 'Saldo inicial de bienvenida',
+            date: todayStr,
+            timestamp: new Date().toISOString(),
+            actor: activeTutor?.name || 'Papás',
+            isReversed: false
+          }]
+        : [];
+      return reconcileWithLedger({
+        ...prev,
+        children: [...prev.children, newChild],
+        transactions: [...(prev.transactions || []), ...seedTx]
+      }, todayStr);
     });
   };
 
   const deleteChild = (childId) => {
+    if (activeRole !== 'parent') return;
     setData(prev => ({
       ...prev,
       children: prev.children.filter(c => c.id !== childId)
@@ -1303,37 +1646,55 @@ export const AppProvider = ({ children }) => {
   };
 
   const saveTutor = (tutorData) => {
+    if (activeRole !== 'parent') return;
     setData(prev => {
+      const normalizedRole =
+        tutorData.role === 'Cuidador / Tutor' || tutorData.role === 'tutor' ? 'tutor' : 'admin';
       if (tutorData.id) {
         return {
           ...prev,
-          tutors: prev.tutors.map(t => t.id === tutorData.id ? { ...t, ...tutorData } : t)
-        };
-      } else {
-        const newTutor = {
-          ...tutorData,
-          id: `tutor-${Date.now()}`,
-          role: tutorData.role || 'Administrador',
-          avatar: tutorData.avatar || '👤'
-        };
-        return {
-          ...prev,
-          tutors: [...prev.tutors, newTutor]
+          tutors: prev.tutors.map(t =>
+            t.id === tutorData.id ? { ...t, ...tutorData, role: normalizedRole } : t
+          )
         };
       }
+      const newTutor = {
+        ...tutorData,
+        id: `tutor-${Date.now()}`,
+        familyId: prev.family?.id || 'fam-1',
+        role: normalizedRole,
+        avatar: tutorData.avatar || '👤'
+      };
+      return {
+        ...prev,
+        tutors: [...prev.tutors, newTutor]
+      };
     });
   };
 
-  const updateFamilySettings = (newSettings) => {
-    setData(prev => ({
+  const updateFamilySettings = async (newSettings) => {
+    if (activeRole !== 'parent') return;
+    let processedSettings = { ...newSettings };
+    if (processedSettings.masterPin) {
+      const salt = generateSalt();
+      const digest = await hashPin(processedSettings.masterPin, salt);
+      delete processedSettings.masterPin;
+      processedSettings.masterPinHash = digest;
+      processedSettings.masterPinSalt = salt;
+    }
+    const todayStr = getTodayStr();
+    setData(prev => reconcileWithLedger({
       ...prev,
-      family: { ...prev.family, ...newSettings }
-    }));
+      family: { ...prev.family, ...processedSettings }
+    }, todayStr));
   };
 
   const resetAllData = () => {
+    if (activeRole !== 'parent') return;
     localStorage.removeItem(STORAGE_KEY);
-    setData(INITIAL_DATA);
+    localStorage.removeItem(LOCKOUT_STORAGE_KEY);
+    const todayStr = getTodayStr();
+    setData(reconcileWithLedger({ ...INITIAL_DATA, lastResetDate: todayStr }, todayStr));
     setActiveRole('profile_select');
   };
 
@@ -1341,7 +1702,6 @@ export const AppProvider = ({ children }) => {
     <AppContext.Provider
       value={{
         data,
-        setData,
         activeRole,
         setActiveRole,
         activeChildId,
@@ -1357,19 +1717,29 @@ export const AppProvider = ({ children }) => {
         activeTutor,
         isPinModalOpen,
         setIsPinModalOpen,
+        pinLockout,
+        getRemainingLockoutSeconds,
         selectedCalendarDate,
         setSelectedCalendarDate,
-        selectKidProfile,
+        selectChildProfile,
+        selectKidProfile: selectChildProfile,
         openParentGate,
         verifyPin,
         resetMasterPinAndUnlock,
+        registerWebAuthn,
+        verifyWebAuthn,
         logoutToProfileSelect,
+        isAssignmentPausedNow,
+        isAssignmentSkippedOnDate,
+        shouldScheduleApplyOnDate,
         markTaskAsRequestedByKid,
         approveTask,
         rejectTask,
         toggleTaskDirectly,
         approveAllPendingTasks,
         moveTaskOrder,
+        reorderTasks,
+        editDailyTask,
         removeTaskFromDay,
         addQuickTaskToChildDay,
         checkDuplicateForMasterTask,

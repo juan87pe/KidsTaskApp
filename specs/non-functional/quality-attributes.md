@@ -13,10 +13,10 @@
 
 ---
 
-## 2. PWA y Resiliencia Offline-First
+## 2. PWA y Resiliencia Offline-First (v1.0)
 
-- **Persistencia Local Inmediata:** Cualquier cambio en tareas, puntos o estados debe persistirse inmediatamente en `localStorage` antes de cualquier sincronización remota.
-- **Disponibilidad Offline:** La aplicación debe ser completamente operable sin conexión a internet, encolando eventos para sincronización posterior cuando se reanude la conectividad.
+- **Persistencia Local Inmediata:** Todo cambio en tareas, puntos o estados debe persistirse inmediatamente en `localStorage`.
+- **Disponibilidad Offline Real:** La aplicación se empaqueta como PWA mediante Service Worker (`vite-plugin-pwa`) y manifiesto web, con activos y fuentes locales para operar sin conexión a internet. *(La cola de sincronización multi-dispositivo contra Firestore forma parte de la Hoja de Ruta v2.0).*
 
 ---
 

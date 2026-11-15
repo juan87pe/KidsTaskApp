@@ -59,9 +59,28 @@ export const KidRewardStore = () => {
       {/* Rewards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {myRewards.map(reward => {
-          const isLocked = reward.isLocked;
+          const lockExpired = Boolean(
+            reward.isLocked && reward.lockUntil && new Date(reward.lockUntil).getTime() <= Date.now()
+          );
+          const isLocked = Boolean(reward.isLocked && !lockExpired);
           const canAfford = activeChild.currentPoints >= reward.pointsCost;
-          const pointsNeeded = reward.pointsCost - activeChild.currentPoints;
+          const pointsNeeded = Math.max(0, reward.pointsCost - activeChild.currentPoints);
+
+          let countdownText = reward.lockDuration || '2 días';
+          if (isLocked) {
+            if (!reward.lockUntil || reward.lockDuration === 'Indefinido') {
+              countdownText = 'Indefinido';
+            } else {
+              const diffMs = new Date(reward.lockUntil).getTime() - Date.now();
+              const diffDays = Math.ceil(diffMs / 86400000);
+              if (diffDays > 1) countdownText = `${diffDays} días`;
+              else if (diffDays === 1) countdownText = '1 día';
+              else {
+                const diffHours = Math.max(1, Math.ceil(diffMs / 3600000));
+                countdownText = `${diffHours} horas`;
+              }
+            }
+          }
 
           return (
             <GlassCard
@@ -101,7 +120,7 @@ export const KidRewardStore = () => {
                     <p className="font-bold">🔒 Restringido por papás:</p>
                     <p className="text-[10px] mt-0.5">{reward.lockReason || 'Bloqueo temporal'}</p>
                     <p className="text-[10px] font-bold mt-1">
-                      Disponible en: {reward.lockDuration || '2 días'}
+                      Disponible en: {countdownText}
                     </p>
                   </div>
                 )}

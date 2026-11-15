@@ -1,16 +1,78 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "KidsTaskAppEntitiesSchema",
-  "description": "Esquema formal de validación para las entidades del modelo de datos de KidsTaskApp",
+  "title": "KidsTaskAppStateSchema",
+  "description": "Esquema formal de validación para el estado global y las entidades del modelo de datos de KidsTaskApp",
   "type": "object",
-  "definitions": {
+  "required": [
+    "family",
+    "tutors",
+    "children",
+    "masterTasks",
+    "masterRoutines",
+    "todayAssignments",
+    "rewards",
+    "pendingRedemptions",
+    "transactions",
+    "calendarHistory"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "family": { "$ref": "#/$defs/Family" },
+    "tutors": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Tutor" }
+    },
+    "children": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Child" }
+    },
+    "masterTasks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/MasterTask" }
+    },
+    "masterRoutines": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/MasterRoutine" }
+    },
+    "todayAssignments": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/DailyAssignment" }
+    },
+    "rewards": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Reward" }
+    },
+    "pendingRedemptions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/PendingRedemption" }
+    },
+    "transactions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Transaction" }
+    },
+    "calendarHistory": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": { "$ref": "#/$defs/CalendarDayEntry" }
+      }
+    },
+    "lastResetDate": {
+      "type": ["string", "null"],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    }
+  },
+  "$defs": {
     "Family": {
       "type": "object",
-      "required": ["id", "name", "masterPin", "pointsRule", "createdAt"],
+      "required": ["id", "name", "pointsRule"],
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
         "masterPin": { "type": "string", "pattern": "^[0-9]{4}$" },
+        "masterPinHash": { "type": "string" },
+        "masterPinSalt": { "type": "string" },
+        "webAuthnCredentialId": { "type": ["string", "null"] },
         "pointsRule": {
           "type": "string",
           "enum": ["continuous", "daily_reset", "weekly_reset"]
@@ -26,7 +88,7 @@
             "customRewardId": { "type": ["string", "null"] }
           }
         },
-        "createdAt": { "type": "string" }
+        "createdAt": { "type": "string", "format": "date-time" }
       }
     },
     "Tutor": {
@@ -42,12 +104,12 @@
     },
     "Child": {
       "type": "object",
-      "required": ["id", "familyId", "name", "currentPoints", "avatarUrl", "colorTheme"],
+      "required": ["id", "familyId", "name", "currentPoints", "totalPointsEarned", "avatar", "colorTheme"],
       "properties": {
         "id": { "type": "string" },
         "familyId": { "type": "string" },
         "name": { "type": "string" },
-        "avatarUrl": { "type": "string" },
+        "avatar": { "type": "string" },
         "currentPoints": { "type": "integer", "minimum": 0 },
         "totalPointsEarned": { "type": "integer", "minimum": 0 },
         "colorTheme": { "type": "string" },
@@ -62,6 +124,7 @@
         "familyId": { "type": "string" },
         "title": { "type": "string" },
         "description": { "type": "string" },
+        "category": { "type": "string" },
         "defaultPoints": { "type": "integer", "minimum": 0 },
         "defaultApprovalMode": {
           "type": "string",
@@ -80,10 +143,12 @@
                 "enum": ["today", "daily", "weekdays", "weekly", "specific_date", "date_range"]
               },
               "scheduleText": { "type": "string" },
-              "scheduleDetails": { "type": "string" },
+              "scheduleDetails": {
+                "type": ["string", "array", "object", "null"]
+              },
               "isPaused": { "type": "boolean" },
-              "pausedUntil": { "type": ["string", "null"] },
-              "skippedDate": { "type": ["string", "null"] }
+              "pausedUntil": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+              "skippedDate": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
             }
           }
         }
@@ -100,12 +165,13 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["id", "title", "points", "orderIndex"],
+            "required": ["masterTaskId", "title", "points", "orderIndex"],
             "properties": {
               "id": { "type": "string" },
+              "masterTaskId": { "type": "string" },
               "title": { "type": "string" },
-              "points": { "type": "integer" },
-              "orderIndex": { "type": "integer" },
+              "points": { "type": "integer", "minimum": 0 },
+              "orderIndex": { "type": "integer", "minimum": 1 },
               "iconSvg": { "type": "string" },
               "description": { "type": "string" }
             }
@@ -120,21 +186,21 @@
         "id": { "type": "string" },
         "familyId": { "type": "string" },
         "childId": { "type": "string" },
-        "masterTaskId": { "type": "string" },
+        "masterTaskId": { "type": ["string", "null"] },
         "title": { "type": "string" },
-        "description": { "type": "string" },
-        "points": { "type": "integer" },
-        "orderIndex": { "type": "integer", "minimum": 0 },
+        "note": { "type": "string" },
+        "points": { "type": "integer", "minimum": 0 },
+        "orderIndex": { "type": "integer", "minimum": 1 },
         "status": {
           "type": "string",
-          "enum": ["pending", "requested", "approved", "rejected", "uncompleted"]
+          "enum": ["pending", "requested", "approved", "rejected", "missed", "uncompleted"]
         },
         "approvalMode": {
           "type": "string",
           "enum": ["kid_request", "parent_only"]
         },
         "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
-        "instanceTag": { "type": "string" },
+        "instanceTag": { "type": ["string", "null"] },
         "completedAt": { "type": ["string", "null"] },
         "approvedBy": { "type": ["string", "null"] },
         "isRetroactivelyModified": { "type": "boolean" },
@@ -149,11 +215,28 @@
         "familyId": { "type": "string" },
         "title": { "type": "string" },
         "pointsCost": { "type": "integer", "minimum": 1 },
-        "targetChildId": { "type": ["string", "null"] },
+        "availableFor": {
+          "type": ["string", "array"],
+          "items": { "type": "string" }
+        },
         "isLocked": { "type": "boolean" },
         "lockUntil": { "type": ["string", "null"] },
+        "lockDuration": { "type": ["string", "null"] },
         "lockReason": { "type": ["string", "null"] },
         "iconSvg": { "type": "string" }
+      }
+    },
+    "PendingRedemption": {
+      "type": "object",
+      "required": ["id", "childId", "rewardId", "rewardTitle", "pointsCost", "requestedAt", "status"],
+      "properties": {
+        "id": { "type": "string" },
+        "childId": { "type": "string" },
+        "rewardId": { "type": "string" },
+        "rewardTitle": { "type": "string" },
+        "pointsCost": { "type": "integer", "minimum": 1 },
+        "requestedAt": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] }
       }
     },
     "Transaction": {
@@ -174,7 +257,7 @@
         "isReversed": { "type": "boolean" },
         "reversedBy": { "type": ["string", "null"] },
         "sourceRefId": { "type": ["string", "null"] },
-        "timestamp": { "type": "string" }
+        "timestamp": { "type": "string", "format": "date-time" }
       }
     },
     "CalendarDayEntry": {
@@ -185,6 +268,7 @@
           "type": "string",
           "enum": ["full", "partial", "missed", "empty"]
         },
+        "isClosed": { "type": "boolean" },
         "netPoints": { "type": "integer" },
         "penalties": { "type": "integer", "minimum": 0 },
         "tasks": {
@@ -195,7 +279,7 @@
             "properties": {
               "id": { "type": "string" },
               "title": { "type": "string" },
-              "points": { "type": "integer", "minimum": 1 },
+              "points": { "type": "integer", "minimum": 0 },
               "status": {
                 "type": "string",
                 "enum": ["approved", "missed", "uncompleted", "pending"]

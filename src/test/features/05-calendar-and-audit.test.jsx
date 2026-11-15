@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { AppProvider } from '../../context/AppContext';
+import { AppProvider, useApp } from '../../context/AppContext';
 import { App } from '../../App';
 
 describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroactivas (BDD Scenarios)', () => {
@@ -247,5 +247,143 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
 
     // Y el balance neto del día se actualiza a +20 pts (era 10 + 10)
     expect(screen.getByText(/⭐ Balance Neto: \+20 pts/i)).toBeInTheDocument();
+  });
+
+  it('Escenario 7: Mapa de calor de 4 colores y navegación mensual [REQ-CAL-001]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentCalendar();
+
+    // Agosto 2026 tiene datos semilla de 4 estados: 25=full (🟢), 24=partial (🟡), 23=missed (🔴), 22=empty (⚪)
+    expect(screen.getByTestId('cal-day-2026-08-25')).toHaveTextContent('🟢');
+    expect(screen.getByTestId('cal-day-2026-08-24')).toHaveTextContent('🟡');
+    expect(screen.getByTestId('cal-day-2026-08-23')).toHaveTextContent('🔴');
+    expect(screen.getByTestId('cal-day-2026-08-22')).toHaveTextContent('⚪');
+
+    const nextMonthBtn = screen.getByRole('button', { name: /Mes siguiente/i });
+    fireEvent.click(nextMonthBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId('cal-day-2026-09-01')).toBeInTheDocument();
+    });
+
+    const prevMonthBtn = screen.getByRole('button', { name: /Mes anterior/i });
+    fireEvent.click(prevMonthBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId('cal-day-2026-08-25')).toBeInTheDocument();
+    });
+  });
+
+  it('Escenario 8: Opción B2 (Bono de Justicia) y Caso A (Aislamiento de ciclo cerrado) [REQ-CAL-003] [REQ-CAL-004]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      family: {
+        ...INITIAL_DATA.family,
+        pointsRule: 'daily_reset'
+      },
+      lastResetDate: todayStr,
+      transactions: [
+        {
+          id: 'tx-today-seed',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          type: 'task_reward',
+          points: 20,
+          reason: 'Tarea de hoy',
+          date: todayStr,
+          timestamp: new Date().toISOString(),
+          actor: 'Papá',
+          isReversed: false
+        },
+        {
+          id: 'tx-hist-seed',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          type: 'task_reward',
+          points: 230,
+          reason: 'Histórico acumulado',
+          date: '2026-08-25',
+          timestamp: '2026-08-25T10:00:00.000Z',
+          actor: 'Papá',
+          isReversed: false
+        }
+      ],
+      calendarHistory: {
+        ...INITIAL_DATA.calendarHistory,
+        '2026-08-24': {
+          ...INITIAL_DATA.calendarHistory['2026-08-24'],
+          'child-mateo': {
+            ...INITIAL_DATA.calendarHistory['2026-08-24']['child-mateo'],
+            isClosed: true
+          }
+        },
+        '2026-08-25': {
+          ...INITIAL_DATA.calendarHistory['2026-08-25'],
+          'child-mateo': {
+            ...INITIAL_DATA.calendarHistory['2026-08-25']['child-mateo'],
+            isClosed: true
+          }
+        }
+      }
+    }));
+
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentCalendar();
+
+    // Estado inicial: currentPoints = 20 (ciclo diario de hoy), totalPointsEarned = 250, level = Nivel 3
+    expect(appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints).toBe(20);
+    expect(appContextValue.data.children.find(c => c.id === 'child-mateo').totalPointsEarned).toBe(250);
+
+    // 1) Caso A: Revocar tarea en ciclo cerrado (2026-08-25) NO toca currentPoints de hoy ni degrada el nivel
+    fireEvent.click(screen.getByTestId('cal-day-2026-08-25'));
+    await waitFor(() => {
+      expect(screen.getByText('2026-08-25 (Mateo)')).toBeInTheDocument();
+    });
+    const bedContainer = screen.getByText('Hacer la cama').closest('div[class*="rounded-squircle-sm"]');
+    fireEvent.click(within(bedContainer).getByRole('button', { name: /Modificar Validación \/ Desmarcar/i }));
+
+    await waitFor(() => {
+      const mateo = appContextValue.data.children.find(c => c.id === 'child-mateo');
+      expect(mateo.currentPoints).toBe(20); // Hoy intacto!
+      expect(mateo.totalPointsEarned).toBe(230); // Histórico ajustado (-20)
+      expect(mateo.level).toBe('Nivel 3 • Aventurero'); // Nunca se degrada el nivel
+    });
+
+    // 2) Opción B2: Validar tarea olvidada en ciclo cerrado (2026-08-24) SÍ emite Bono de Justicia hoy
+    fireEvent.click(screen.getByTestId('cal-day-2026-08-24'));
+    await waitFor(() => {
+      expect(screen.getByText('2026-08-24 (Mateo)')).toBeInTheDocument();
+    });
+    const roomContainer = screen.getByText('Ordenar habitación').closest('div[class*="rounded-squircle-sm"]');
+    fireEvent.click(within(roomContainer).getByRole('button', { name: /Validar como Realizada Ahora/i }));
+
+    await waitFor(() => {
+      const mateo = appContextValue.data.children.find(c => c.id === 'child-mateo');
+      expect(mateo.currentPoints).toBe(40); // 20 + 20 Bono de Justicia hoy!
+      expect(mateo.totalPointsEarned).toBe(250); // 230 + 20
+      const justiceTx = appContextValue.data.transactions.find(
+        tx => tx.type === 'retroactive_adjustment' && tx.date === todayStr && tx.points === 20
+      );
+      expect(justiceTx).toBeDefined();
+    });
   });
 });

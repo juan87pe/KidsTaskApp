@@ -1,0 +1,17 @@
+{
+  "name": "KidsTaskApp - App de Tareas Familiares",
+  "short_name": "KidsTaskApp",
+  "description": "Gestor familiar de tareas y gamificación infantil offline-first",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FDFBF7",
+  "theme_color": "#88D1F1",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/vite.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

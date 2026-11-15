@@ -6,7 +6,7 @@ import { useApp } from '../../context/AppContext';
 export const AddTutorModal = ({ isOpen, onClose }) => {
   const { saveTutor } = useApp();
   const [name, setName] = useState('');
-  const [role, setRole] = useState('Administrador');
+  const [role, setRole] = useState('admin');
   const [email, setEmail] = useState('');
   const [avatar, setAvatar] = useState('👨');
 
@@ -77,8 +77,8 @@ export const AddTutorModal = ({ isOpen, onClose }) => {
             onChange={(e) => setRole(e.target.value)}
             className="w-full p-2.5 rounded-squircle-sm bg-white border-2 border-slate-200 text-xs font-bold text-slate-700 focus:outline-none"
           >
-            <option value="Administrador">Administrador (Total control y PIN)</option>
-            <option value="Cuidador / Tutor">Cuidador / Tutor (Solo validar tareas)</option>
+            <option value="admin">Administrador (Total control y PIN)</option>
+            <option value="tutor">Cuidador / Tutor (Solo validar tareas)</option>
           </select>
         </div>
 

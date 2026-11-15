@@ -17,19 +17,17 @@
 ### [REQ-CAL-002] Resumen de Balance Diario
 - **CUANDO** un padre seleccione una fecha en el calendario, el sistema deberá calcular y presentar el resumen financiero neto del día: puntos ganados, penalizaciones aplicadas y premios canjeados.
 
-### [REQ-CAL-003] Validación Retroactiva de Tareas Pasadas
-- **CUANDO** un padre pulse `"Validar como Realizada Ahora (+Pts)"` sobre una tarea no realizada de un día anterior, el sistema deberá:
-  1. Cambiar el estado de la tarea histórica a `approved`.
-  2. Marcar el indicador `isRetroactivelyModified = true`.
-  3. Emitir una transacción contable de tipo `retroactive_adjustment` acreditando los puntos al saldo del niño (`currentPoints += points`) e incrementando `totalPointsEarned` con recálculo dinámico de su nivel.
-  4. Actualizar el color del mapa de calor de esa fecha.
+### [REQ-CAL-003] Validación Retroactiva de Tareas Pasadas (Bono de Justicia — Opción B2)
+- **CUANDO** un padre pulse `"Validar como Realizada Ahora (+Pts)"` sobre una tarea no realizada (`missed`, `uncompleted` o `pending`) de un día anterior, el sistema deberá:
+  1. Cambiar el estado de la tarea histórica a `approved` y marcar `isRetroactivelyModified = true`.
+  2. Emitir una transacción contable `retroactive_adjustment` por `+points` acreditando el saldo activo de hoy (`currentPoints`) —incluso si el ciclo de esa fecha ya cerró bajo `daily_reset` o `weekly_reset`— y sumando a `totalPointsEarned` con recálculo de `level`.
+  3. Recalcular `calendarHistory[date].netPoints` y el color del mapa de calor de esa fecha.
 
-### [REQ-CAL-004] Revocación de Aprobaciones Erróneas Pasadas
+### [REQ-CAL-004] Revocación de Aprobaciones Erróneas Pasadas (Aislamiento de Ciclo Cerrado)
 - **CUANDO** un padre pulse `"Modificar Validación / Desmarcar"` sobre una tarea previamente aprobada, el sistema deberá:
-  1. Cambiar el estado de la tarea histórica a `uncompleted` o `missed` y actualizar el color del mapa de calor de esa fecha.
-  2. Marcar la tarea como modificada retroactivamente (`isRetroactivelyModified = true`).
-  3. Descontar los puntos del acumulado histórico `totalPointsEarned` y recalcular el nivel.
-  4. **DONDE** el hogar opere bajo la política `daily_reset` o `weekly_reset` y la tarea pertenezca a un día pasado ya cerrado, el débito compensatorio de puntos se aplicará al saldo de la **jornada actual (hoy)** exclusivamente si dichos puntos fueron consumidos en un canje o auto-liquidación previa, manteniendo el balance del hogar exacto sin castigar puntos no disfrutados.
+  1. Cambiar el estado de la tarea histórica a `missed` (o `uncompleted`), marcar `isRetroactivelyModified = true` y actualizar `calendarHistory[date].netPoints` y el color del mapa de calor.
+  2. Registrar una transacción `retroactive_adjustment` por `-points` asociada a `date` y ajustar `totalPointsEarned` **sin degradar** el `level` ya obtenido.
+  3. **SI** el hogar opera bajo `daily_reset` o `weekly_reset` y `date` pertenece a un ciclo ya cerrado (`isClosed === true` o fuera de la ventana activa), el saldo operativo de hoy (`currentPoints`) **no se modificará** (incluso si el ciclo cerró por expiración o auto-liquidación). **SI** el ciclo está abierto o el hogar opera en modo `continuous`, se deducirá del saldo con piso mínimo en `0`.
 
 ### [REQ-CAL-005] Anulación y Reembolso Idempotente de Canjes Pasados
 - **CUANDO** un padre pulse `"Anular y Reembolsar Canje"` sobre un premio canjeado en una fecha pasada o actual (disponible únicamente si `isRefunded === false`), el sistema deberá:

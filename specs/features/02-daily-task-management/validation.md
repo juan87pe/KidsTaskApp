@@ -74,6 +74,29 @@ Entonces las tareas restantes se recalculan automáticamente con orderIndex "1, 
 Y al agregar una nueva tarea rápida, esta toma el orderIndex 4 sin generar colisiones numéricas.
 ```
 
+### Escenario: Padre rechaza solicitud de tarea [REQ-TASK-006] (`TASK-TASK-05`)
+```gherkin
+Dado que Mateo tiene una tarea "Tender la cama" (+20 ⭐) en estado "requested"
+Cuando el padre pulsa "Rechazar ✕" en el Centro de Aprobaciones
+Entonces el estado vuelve a "pending" para que Mateo pueda reintentarla
+Y el saldo de puntos de Mateo permanece sin cambios.
+```
+
+### Escenario: Tarea exclusiva de control parental [REQ-TASK-007] (`TASK-TASK-04`)
+```gherkin
+Dado que Mateo tiene asignada la tarea "Tomar medicina" con "approvalMode: parent_only"
+Cuando Mateo visualiza su dashboard infantil
+Entonces la tarea muestra la leyenda "Marcado por Padres 👨‍👩‍👦" y no muestra el botón "¡Ya la hice! 🚀".
+```
+
+### Escenario: Edición puntual de tarea para hoy sin alterar catálogo maestro [REQ-TASK-009] (`TASK-TASK-06`)
+```gherkin
+Dado que Mateo tiene asignada hoy la tarea "Leer 15 min" (+15 ⭐) vinculada a la tarea maestra "mt-leer"
+Cuando el padre edita la tarea de hoy a "Leer 30 min" (+25 ⭐) en la Ficha Diaria
+Entonces la instancia de hoy muestra "Leer 30 min" (+25 ⭐)
+Y la plantilla "mt-leer" en la Biblioteca Maestra conserva intactos "Leer 15 min" y 15 puntos.
+```
+
 ### Escenario: Preservación de masterTaskId y progresión de nivel al aprobar [REQ-TASK-005] [REQ-TASK-012]
 ```gherkin
 Dado que Mateo tiene asignada una tarea diaria proveniente de la plantilla maestra "mt-1"

@@ -110,7 +110,7 @@ export const AssignMasterTaskModal = ({ isOpen, onClose, targetTask = null, targ
           </div>
         </div>
 
-        {/* Programación Temporal (5 Modalidades [REQ-LIB-005]) */}
+        {/* Programación Temporal (6 Modalidades [REQ-LIB-005]) */}
         <div>
           <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1.5 uppercase">
             Modalidad de Programación:
@@ -119,6 +119,7 @@ export const AssignMasterTaskModal = ({ isOpen, onClose, targetTask = null, targ
             {[
               { id: 'today', title: '🔘 Para el Día Actual (Hoy)', desc: 'Se inyecta de inmediato a la lista de hoy' },
               { id: 'daily', title: '⚪ Diaria Continua', desc: 'Aparece todos los días recurrentemente' },
+              { id: 'weekdays', title: '⚪ Lunes a Viernes', desc: 'Días escolares de lunes a viernes' },
               { id: 'weekly', title: '⚪ Semanal / Días Fijos', desc: 'Días seleccionados de cada semana' },
               { id: 'specific_date', title: '⚪ Fecha Específica', desc: 'Para un evento puntual o día futuro' },
               { id: 'date_range', title: '⚪ Rango de Fechas / Período', desc: 'Válido entre dos fechas determinadas' }

@@ -7,25 +7,33 @@
 
 ## 1. Escenarios de Validación BDD
 
-### Escenario: Validación retroactiva de una tarea olvidada [REQ-CAL-003]
+### Escenario: Mapa de calor tetracolor y navegación mensual [REQ-CAL-001] [REQ-CAL-002] (`TASK-CAL-01`)
 ```gherkin
-Dado que el día "2026-08-20" Mateo tenía la tarea "Recoger juguetes" (+15 ⭐) con estado "uncompleted"
+Dado que el padre accede a "ParentCalendarAudit"
+Cuando navega entre meses usando los controles anterior/siguiente y selecciona una fecha del historial
+Entonces los días muestran su indicador correspondiente: verde (100%), amarillo (parcial), rojo (sanciones o tareas omitidas) o gris (sin tareas)
+Y el panel derecho muestra el resumen neto del día (puntos ganados, penalizaciones y canjes).
+```
+
+### Escenario: Validación retroactiva de una tarea olvidada (Bono de Justicia) [REQ-CAL-003] (`TASK-CAL-02`)
+```gherkin
+Dado que el día "2026-08-20" (ciclo cerrado) Mateo tenía la tarea "Recoger juguetes" (+15 ⭐) con estado "missed"
 Y Mateo cuenta con un saldo actual de 50 puntos ⭐
 Cuando el padre navega en el calendario al "20 de Agosto de 2026"
 Y pulsa el botón "[ ➕ Validar como Realizada Ahora (+15) ]"
 Entonces la tarea cambia su estado a "approved" y se marca "isRetroactivelyModified = true"
-Y se genera una transacción de ajuste por +15 puntos
+Y se genera una transacción "retroactive_adjustment" por +15 puntos acreditada al ciclo activo de hoy
 Y el saldo actual de Mateo se incrementa inmediatamente a 65 puntos ⭐.
 ```
 
-### Escenario: Revocación de una tarea aprobada por error [REQ-CAL-004]
+### Escenario: Revocación de una tarea aprobada por error en modo continuo o ciclo abierto [REQ-CAL-004] (`TASK-CAL-02`)
 ```gherkin
-Dado que en el día "2026-08-22" la tarea "Leer 20 mins" (+20 ⭐) fue aprobada por error
+Dado que el hogar opera en modo "continuous" y en el día "2026-08-22" la tarea "Leer 20 mins" (+20 ⭐) fue aprobada por error
 Y Mateo cuenta con un saldo actual de 80 puntos ⭐
 Cuando el padre pulsa "[ 🔄 Modificar Validación / Desmarcar ]" en la vista del día 22
-Entonces la tarea pasa a estado "uncompleted"
-Y se emite un asiento compensatorio de -20 puntos
-Y el saldo de Mateo se recalcula en 60 puntos ⭐.
+Entonces la tarea pasa a estado "missed"
+Y se emite un asiento compensatorio "retroactive_adjustment" de -20 puntos
+Y el saldo de Mateo se recalcula en 60 puntos ⭐ sin degradar su nivel alcanzado.
 ```
 
 ### Escenario: Anulación y reembolso inmediato de un canje de premio [REQ-CAL-005]
@@ -65,7 +73,16 @@ Entonces la tarjeta del canje muestra la insignia de "Reembolsado"
 Y el botón de reembolso ya no se encuentra disponible, impidiendo acreditar puntos por duplicado.
 ```
 
-### Escenario: Compensación justa en revocación de días cerrados [REQ-CAL-004]
+### Escenario: Reversión de bono pasado en el panel de auditoría [REQ-CAL-006] (`TASK-CAL-05`)
+```gherkin
+Dado que en el día "2026-08-23" Mateo tiene registrado un bono de +15 puntos en "bonuses"
+Cuando el padre pulsa "Anular Bono (-15)" en la sección de bonos de ese día
+Entonces el bono se marca como "isReversed: true"
+Y se emite una transacción "retroactive_adjustment" por -15 puntos
+Y el balance neto del día se recalcula automáticamente.
+```
+
+### Escenario: Compensación justa en revocación de días cerrados [REQ-CAL-004] (`TASK-CAL-02`)
 ```gherkin
 Dado que el hogar opera bajo "daily_reset"
 Y en un día pasado Mateo obtuvo 20 puntos por una tarea que luego caducaron a 0 sin haber sido canjeados

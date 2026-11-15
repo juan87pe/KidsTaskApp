@@ -5,27 +5,27 @@
 
 ---
 
-## 1. Arquitectura y Componentes Clave
+## 1. Target Scope & File Boundary
 
-- **Componentes:**
-  - `src/components/Calendar/ParentCalendarAudit.jsx`: Calendario mensual interactivo con mapa de calor, selector de hijo y panel detallado de auditoría diaria.
-  - `src/components/Kid/KidCalendarAchievements.jsx`: Calendario gamificado de estrellas y logros para los niños.
-- **Operaciones de Corrección Retroactiva en Contexto:**
-  - `retroactiveValidateTask(taskId, childId, date)`
-  - `retroactiveRevokeTask(taskId, childId, date)`
-  - `refundRedemption(transactionId, childId)`
+- **Modify:**
+  - `src/components/Calendar/ParentCalendarAudit.jsx`: Calendario mensual con navegación de mes/año, mapa de calor tetracolor (🟢/🟡/🔴/⚪) y panel de auditoría diaria.
+  - `src/components/Kid/KidCalendarAchievements.jsx`: Calendario infantil de logros en modo solo lectura.
+  - `src/context/AppContext.jsx`: `modifyPastTaskValidation(childId, dateStr, taskId)`, `refundRedemption(redemptionId, childId, dateStr)`, `revertPastBonusOrPenalty(childId, dateStr, entryId, kind)` con Opción B2 (Bono de Justicia) y aislamiento de ciclos cerrados.
+  - `src/test/features/05-calendar-and-audit.test.jsx`.
 
 ---
 
 ## 2. Checklist de Tareas Atómicas
 
-- [x] `TASK-CAL-01`: Diseñar algoritmo de cálculo de color del mapa de calor por fecha (Verde/Amarillo/Rojo/Gris) basado en `dailyAssignments` y `transactions`.
-- [x] `TASK-CAL-02`: Desarrollar `ParentCalendarAudit.jsx` con navegación de mes/año y panel de desglose financiero del día.
-- [x] `TASK-CAL-03`: Implementar lógica de validación retroactiva de tareas (`retroactiveValidateTask`) con ajuste de puntos y bandera `isRetroactivelyModified`.
-- [x] `TASK-CAL-04`: Implementar lógica de revocación de tareas previamente aprobadas (`retroactiveRevokeTask`) con deducción contable.
-- [x] `TASK-CAL-05`: Implementar función de reembolso de canjes de premios (`refundRedemption`) con emisión de `refund_reversal`.
-- [x] `TASK-CAL-06`: Construir `KidCalendarAchievements.jsx` con visualización lúdica de estrellas y tarjetas de logros.
-- [x] `TASK-CAL-07`: Añadir pruebas automatizadas para el recálculo contable y consistencia de saldos en correcciones históricas (`src/test/features/05-calendar-and-audit.test.jsx`).
-- [x] `TASK-CAL-08`: Segregar estructuralmente las sanciones (`penaltiesList`) de las tareas en `calendarHistory` y adaptar la UI de `ParentCalendarAudit.jsx`.
-- [x] `TASK-CAL-09`: Implementar función de reversión de bonos y sanciones pasadas (`revertPastBonusOrPenalty`) con recálculo de balance neto y mapa de calor.
-- [x] `TASK-CAL-10`: Garantizar idempotencia en reembolsos de canjes (`isRefunded`) y emisión estricta del tipo `retroactive_adjustment` en el ledger.
+- [x] `TASK-CAL-01`: Implementar mapa de calor tetracolor (🟢/🟡/🔴/⚪) y navegación mensual real (`< Mes >`) en `ParentCalendarAudit.jsx`. (`[REQ-CAL-001]`, `[REQ-CAL-002]`)
+- [x] `TASK-CAL-02`: Implementar `modifyPastTaskValidation(childId, dateStr, taskId)` en `AppContext.jsx` aplicando Opción B2 (Bono de Justicia) en validaciones y aislamiento en revocaciones de ciclos cerrados. (`[REQ-CAL-003]`, `[REQ-CAL-004]`)
+- [x] `TASK-CAL-03`: Implementar `refundRedemption(redemptionId, childId, dateStr)` idempotente (`isRefunded`, `isReversed`, `refund_reversal`). (`[REQ-CAL-005]`)
+- [x] `TASK-CAL-04`: Construir `KidCalendarAchievements.jsx` en modo estricto de solo lectura. (`[REQ-CAL-007]`)
+- [x] `TASK-CAL-05`: Segregar sanciones (`penaltiesList`) de tareas y soportar `revertPastBonusOrPenalty`. (`[REQ-CAL-006]`, `[REQ-CAL-008]`)
+- [x] `TASK-CAL-06`: Ampliar `src/test/features/05-calendar-and-audit.test.jsx` verificando mapa tetracolor, navegación mensual, Opción B2, ledger, `totalPointsEarned` y nivel. (`[REQ-CAL-001]`..`[REQ-CAL-008]`)
+
+---
+
+## 3. Test Plan
+
+- Ejecutar `npm.cmd test -- src/test/features/05-calendar-and-audit.test.jsx` verificando mapa de calor de 4 colores, navegación de meses, validación retroactiva (Opción B2), revocación en ciclo cerrado vs abierto, reembolso idempotente y reversión de bonos/sanciones con verificación de ledger.

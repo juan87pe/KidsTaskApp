@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Calendar as CalendarIcon, CheckCircle2, XCircle, RefreshCw, RotateCcw, AlertTriangle, Users, Star, Gift, ShieldAlert } from 'lucide-react';
+import { Calendar as CalendarIcon, CheckCircle2, XCircle, RefreshCw, RotateCcw, AlertTriangle, Users, Star, Gift, ShieldAlert, ChevronLeft, ChevronRight } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
+
+const MONTH_NAMES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+];
+const MONTH_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 export const ParentCalendarAudit = () => {
   const {
@@ -16,9 +22,40 @@ export const ParentCalendarAudit = () => {
 
   const history = data.calendarHistory || {};
   const availableDates = Object.keys(history).sort().reverse();
-  const daysList = availableDates.length > 0 ? availableDates : ['2026-08-25', '2026-08-24', '2026-08-23'];
+  const initialDate = availableDates[0] || '2026-08-25';
 
-  const [selectedDate, setSelectedDate] = useState(daysList[0]);
+  const [selectedDate, setSelectedDate] = useState(initialDate);
+  const [viewYear, setViewYear] = useState(() => Number(initialDate.split('-')[0]) || 2026);
+  const [viewMonth, setViewMonth] = useState(() => (Number(initialDate.split('-')[1]) || 8) - 1);
+
+  const handlePrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewYear(y => y - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth(m => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewYear(y => y + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth(m => m + 1);
+    }
+  };
+
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
+  const monthDays = Array.from({ length: daysInMonth }, (_, i) => {
+    const dayStr = String(i + 1).padStart(2, '0');
+    return `${monthPrefix}-${dayStr}`;
+  });
+  // Mostrar primero los días con historial si estamos en el mes con historial o todos los días del mes en orden cronológico
+  const daysToShow = monthDays.filter(d => history[d]).length > 0 && monthDays.length > 0
+    ? monthDays
+    : monthDays;
 
   const targetChild = data.children.find(c => c.id === activeChildControlId) || data.children[0];
   const dayData = history[selectedDate]?.[targetChild.id];
@@ -55,46 +92,75 @@ export const ParentCalendarAudit = () => {
         </div>
       </div>
 
-      {/* Mini-Calendario con Mapa de Calor */}
+      {/* Mini-Calendario con Mapa de Calor Tetracolor y Navegación Mensual */}
       <GlassCard className="p-4 border-2 border-slate-200">
-        <div className="flex items-center justify-between mb-3 text-xs font-bold text-slate-600">
-          <span>Agosto 2026</span>
-          <div className="flex items-center gap-3 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs font-bold text-slate-600">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrevMonth}
+              aria-label="Mes anterior"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#1E3A5F] transition"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span className="min-w-[120px] text-center font-extrabold text-[#1E3A5F]">
+              {MONTH_NAMES[viewMonth]} {viewYear}
+            </span>
+            <button
+              type="button"
+              onClick={handleNextMonth}
+              aria-label="Mes siguiente"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#1E3A5F] transition"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
             <span className="flex items-center gap-1 text-emerald-700">🟢 Completo</span>
             <span className="flex items-center gap-1 text-amber-700">🟡 Parcial</span>
             <span className="flex items-center gap-1 text-rose-700">🔴 Sanción/Omisión</span>
+            <span className="flex items-center gap-1 text-slate-500">⚪ Sin tareas</span>
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5">
-          {daysList.map(dateStr => {
+        <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+          {daysToShow.map(dateStr => {
             const entry = history[dateStr]?.[targetChild.id];
             const isSelected = selectedDate === dateStr;
-            const isFull = entry?.status === 'full';
-            const isPartial = entry?.status === 'partial';
+            const status = entry?.status || 'empty';
+            const isFull = status === 'full';
+            const isPartial = status === 'partial';
+            const isMissed = status === 'missed';
+            const dayNum = dateStr.split('-')[2];
 
             return (
               <button
                 key={dateStr}
+                type="button"
+                data-testid={`cal-day-${dateStr}`}
                 onClick={() => setSelectedDate(dateStr)}
-                className={`p-3.5 rounded-squircle-md border-2 text-center transition-all ${
+                className={`p-2 rounded-squircle-sm border-2 text-center transition-all ${
                   isSelected
                     ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white shadow-md scale-102'
                     : isFull
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:border-emerald-400'
                     : isPartial
                     ? 'border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-400'
-                    : 'border-rose-300 bg-rose-50 text-rose-900 hover:border-rose-400'
+                    : isMissed
+                    ? 'border-rose-300 bg-rose-50 text-rose-900 hover:border-rose-400'
+                    : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300'
                 }`}
               >
-                <span className="text-xs font-bold block opacity-80">
-                  {dateStr.split('-')[2]} Ago 2026
+                <span className="text-[11px] font-bold block opacity-85">
+                  {dayNum} {MONTH_SHORT[viewMonth]} {viewYear}
                 </span>
-                <span className="text-2xl block my-1">
-                  {isFull ? '🟢' : isPartial ? '🟡' : '🔴'}
+                <span className="text-lg block my-0.5">
+                  {isFull ? '🟢' : isPartial ? '🟡' : isMissed ? '🔴' : '⚪'}
                 </span>
-                <span className="text-xs font-extrabold block">
-                  +{entry?.netPoints || 0} pts
+                <span className="text-[10px] font-extrabold block">
+                  {entry ? `+${entry.netPoints || 0} pts` : '—'}
                 </span>
               </button>
             );

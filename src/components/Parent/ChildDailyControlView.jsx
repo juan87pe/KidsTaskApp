@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { ArrowUp, ArrowDown, Trash2, CheckCircle2, Clock, Plus, BookOpen, Zap, Calendar, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowUp, ArrowDown, Trash2, CheckCircle2, Clock, Plus, BookOpen, Zap, Calendar, Sparkles, ChevronDown, ChevronUp, GripVertical, Edit2, Check, X } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 
@@ -13,10 +13,47 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
     setActiveParentTab,
     toggleTaskDirectly,
     moveTaskOrder,
+    reorderTasks,
+    editDailyTask,
     removeTaskFromDay
   } = useApp();
 
   const [expandedNotes, setExpandedNotes] = useState({});
+  const [draggedTaskId, setDraggedTaskId] = useState(null);
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editPoints, setEditPoints] = useState('');
+  const [editNote, setEditNote] = useState('');
+
+  const startEdit = (task) => {
+    setEditingTaskId(task.id);
+    setEditTitle(task.title);
+    setEditPoints(String(task.points));
+    setEditNote(task.note || '');
+  };
+
+  const handleSaveEdit = (taskId) => {
+    if (!editTitle.trim()) return;
+    editDailyTask(taskId, {
+      title: editTitle.trim(),
+      points: Number(editPoints) || 0,
+      note: editNote
+    });
+    setEditingTaskId(null);
+  };
+
+  const handleDropOnTask = (targetTaskId) => {
+    if (!draggedTaskId || draggedTaskId === targetTaskId) return;
+    const ids = tasks.map(t => t.id);
+    const fromIdx = ids.indexOf(draggedTaskId);
+    const toIdx = ids.indexOf(targetTaskId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const nextIds = [...ids];
+    const [moved] = nextIds.splice(fromIdx, 1);
+    nextIds.splice(toIdx, 0, moved);
+    reorderTasks(activeChildControlId, nextIds);
+    setDraggedTaskId(null);
+  };
 
   const toggleNote = (id) => {
     setExpandedNotes(prev => ({ ...prev, [id]: !prev[id] }));
@@ -144,7 +181,13 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
             return (
               <GlassCard
                 key={task.id}
+                draggable
+                onDragStart={() => setDraggedTaskId(task.id)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => handleDropOnTask(task.id)}
                 className={`border-2 transition ${
+                  draggedTaskId === task.id ? 'opacity-60 border-sky-400' : ''
+                } ${
                   isApproved
                     ? 'bg-emerald-50/50 border-emerald-300'
                     : isRequested
@@ -156,6 +199,9 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                   
                   {/* Order Index & Icon & Details */}
                   <div className="flex items-center gap-3">
+                    <span className="cursor-grab text-slate-300 hover:text-slate-500" title="Arrastrar para reordenar">
+                      <GripVertical size={16} />
+                    </span>
                     
                     {/* Up/Down Reorder Buttons */}
                     <div className="flex flex-col gap-1">
@@ -191,33 +237,80 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                       </span>
                     </div>
 
-                    {/* Task Title & Info */}
+                    {/* Task Title & Info / Inline Quick Edit */}
                     <div>
-                      <h4 className={`font-bold text-base ${isApproved ? 'text-slate-500 line-through' : 'text-[#1E3A5F]'}`}>
-                        {task.title}
-                      </h4>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="font-extrabold text-xs text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
-                          ⭐ +{task.points} pts
-                        </span>
-                        <span className="text-[11px] text-slate-400 font-semibold">
-                          {task.approvalMode === 'kid_request' ? 'Pedir visto bueno' : 'Solo padres'}
-                        </span>
-                        {task.note && (
-                          <button
-                            onClick={() => toggleNote(task.id)}
-                            className="text-[11px] font-bold text-sky-600 hover:underline flex items-center gap-0.5"
-                          >
-                            <span>ℹ️ Ver detalle / nota</span>
-                            {isExpanded ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-                          </button>
-                        )}
-                      </div>
+                      {editingTaskId === task.id ? (
+                        <div className="space-y-1.5 bg-slate-50 p-2 rounded-xl border border-slate-200">
+                          <input
+                            type="text"
+                            aria-label="Editar título"
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            className="w-full px-2 py-1 text-xs font-bold border border-slate-300 rounded-lg"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              aria-label="Editar puntos"
+                              value={editPoints}
+                              onChange={(e) => setEditPoints(e.target.value)}
+                              className="w-20 px-2 py-1 text-xs font-bold border border-slate-300 rounded-lg"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Nota opcional"
+                              value={editNote}
+                              onChange={(e) => setEditNote(e.target.value)}
+                              className="flex-1 px-2 py-1 text-xs border border-slate-300 rounded-lg"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEdit(task.id)}
+                              aria-label="Guardar edición"
+                              className="p-1.5 rounded-lg bg-emerald-500 text-white hover:bg-emerald-600"
+                            >
+                              <Check size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingTaskId(null)}
+                              aria-label="Cancelar edición"
+                              className="p-1.5 rounded-lg bg-slate-200 text-slate-600 hover:bg-slate-300"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <h4 className={`font-bold text-base ${isApproved ? 'text-slate-500 line-through' : 'text-[#1E3A5F]'}`}>
+                            {task.title}
+                          </h4>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className="font-extrabold text-xs text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+                              ⭐ +{task.points} pts
+                            </span>
+                            <span className="text-[11px] text-slate-400 font-semibold">
+                              {task.approvalMode === 'kid_request' ? 'Pedir visto bueno' : 'Solo padres'}
+                            </span>
+                            {task.note && (
+                              <button
+                                onClick={() => toggleNote(task.id)}
+                                className="text-[11px] font-bold text-sky-600 hover:underline flex items-center gap-0.5"
+                              >
+                                <span>ℹ️ Ver detalle / nota</span>
+                                {isExpanded ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
 
-                  {/* Actions (Direct Check / Delete) */}
-                  <div className="flex items-center gap-2">
+                  {/* Actions (Direct Check / Edit / Delete) */}
+                  <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => toggleTaskDirectly(task.id)}
                       className={`px-3 py-1.5 rounded-squircle-sm text-xs font-bold border-2 transition ${
@@ -229,6 +322,15 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                       }`}
                     >
                       {isApproved ? 'Aprobada ✔️' : isRequested ? 'Validar ⏳' : 'Marcar'}
+                    </button>
+
+                    <button
+                      onClick={() => startEdit(task)}
+                      className="p-2 rounded-squircle-sm text-slate-400 hover:text-sky-600 hover:bg-sky-50 transition"
+                      title="Editar tarea de hoy"
+                      aria-label="Editar tarea de hoy"
+                    >
+                      <Edit2 size={15} />
                     </button>
 
                     <button

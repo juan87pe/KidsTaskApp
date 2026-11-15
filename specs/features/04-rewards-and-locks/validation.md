@@ -29,7 +29,14 @@ Entonces se emite una transacción de -80 puntos
 Y el nuevo saldo de Mateo es de 70 puntos ⭐.
 ```
 
-### Escenario: Desbloqueo manual anticipado de una recompensa [REQ-REW-008]
+### Escenario Negativo: Intento de canje con saldo insuficiente o premio bloqueado [REQ-REW-005] [REQ-REW-006] (`TASK-REW-04`)
+```gherkin
+Dado que Mateo tiene 30 puntos ⭐ y el premio "Salida al cine" cuesta 100 puntos ⭐ (o está bloqueado)
+Cuando Mateo visualiza la tienda de premios
+Entonces el botón de canje permanece deshabilitado y no se registra ninguna solicitud en "pendingRedemptions".
+```
+
+### Escenario: Desbloqueo manual anticipado de una recompensa [REQ-REW-008] (`TASK-REW-03`)
 ```gherkin
 Dado que el premio "Salida al parque" se encuentra bloqueado
 Cuando el padre pulsa el botón "[ 🔓 Desbloquear ]" en la gestión de premios

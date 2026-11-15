@@ -104,7 +104,7 @@ export const App = () => {
   // ----------------------------------------------------
   // RENDER MODO NIÑOS (Screens 11, 12, 13)
   // ----------------------------------------------------
-  if (activeRole === 'kid') {
+  if (activeRole === 'child') {
     return (
       <div className="min-h-screen bg-[#FDFBF7] flex flex-col justify-between">
         

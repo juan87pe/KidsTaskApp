@@ -12,11 +12,12 @@ export const RewardLockModal = ({ isOpen, onClose, targetReward }) => {
   if (!isOpen || !targetReward) return null;
 
   const handleConfirm = () => {
-    let untilStr = '2026-08-28';
+    const now = Date.now();
+    let untilStr = new Date(now + 2 * 86400000).toISOString();
     let lockDuration = '2 días';
-    if (duration === '1 Día') { untilStr = '2026-08-27'; lockDuration = '1 día'; }
-    if (duration === '2 Días') { untilStr = '2026-08-28'; lockDuration = '2 días'; }
-    if (duration === '1 Semana') { untilStr = '2026-09-02'; lockDuration = '1 semana'; }
+    if (duration === '1 Día') { untilStr = new Date(now + 1 * 86400000).toISOString(); lockDuration = '1 día'; }
+    if (duration === '2 Días') { untilStr = new Date(now + 2 * 86400000).toISOString(); lockDuration = '2 días'; }
+    if (duration === '1 Semana') { untilStr = new Date(now + 7 * 86400000).toISOString(); lockDuration = '1 semana'; }
     if (duration === 'Indefinido') { untilStr = null; lockDuration = 'Indefinido'; }
 
     toggleRewardLock(targetReward.id, {

@@ -89,35 +89,27 @@ describe('Feature 03: Biblioteca Familiar y Rutinas (BDD Scenarios)', () => {
   });
 
   it('Escenario 2: Inyección de rutina con detección preventiva de duplicado [REQ-LIB-003] [REQ-LIB-006] [REQ-LIB-009]', async () => {
-    // Custom wrapper to prepare Mateo with "Hacer la cama" only (no "Lavarse los dientes")
-    const SetupWrapper = ({ children }) => {
-      const { setData } = useApp();
-      React.useEffect(() => {
-        setData(prev => ({
-          ...prev,
-          todayAssignments: [
-            {
-              id: 'asg-test-cama',
-              childId: 'child-mateo',
-              title: 'Hacer la cama',
-              points: 20,
-              approvalMode: 'kid_request',
-              iconSvg: '🛏️',
-              orderIndex: 1,
-              status: 'pending',
-              note: 'Estirar bien sábanas'
-            }
-          ]
-        }));
-      }, [setData]);
-      return children;
-    };
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      todayAssignments: [
+        {
+          id: 'asg-test-cama',
+          childId: 'child-mateo',
+          title: 'Hacer la cama',
+          points: 20,
+          approvalMode: 'kid_request',
+          iconSvg: '🛏️',
+          orderIndex: 1,
+          status: 'pending',
+          note: 'Estirar bien sábanas'
+        }
+      ]
+    }));
 
     render(
       <AppProvider>
-        <SetupWrapper>
-          <App />
-        </SetupWrapper>
+        <App />
       </AppProvider>
     );
 
@@ -418,6 +410,43 @@ describe('Feature 03: Biblioteca Familiar y Rutinas (BDD Scenarios)', () => {
     // El modal de duplicados se cierra
     await waitFor(() => {
       expect(screen.queryByText('⚠️ Tareas Duplicadas Detectadas')).not.toBeInTheDocument();
+    });
+  });
+
+  it('Escenario 7: Programación Lunes a Viernes (weekdays) y diálogo contextual [REQ-LIB-005] [REQ-LIB-008]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('library');
+
+    await waitFor(() => {
+      expect(screen.getByText('Regar las plantas')).toBeInTheDocument();
+    });
+    const taskTitle = screen.getByText('Regar las plantas');
+    const taskCard = taskTitle.closest('div[class*="border-2"]');
+    const assignBtn = within(taskCard).getByRole('button', { name: /Asignar Tarea/i });
+    fireEvent.click(assignBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Asignar Tarea desde Biblioteca/i)).toBeInTheDocument();
+      expect(screen.getByText(/⚪ Lunes a Viernes/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText(/⚪ Lunes a Viernes/i));
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar Asignación/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Asignar Tarea desde Biblioteca/i)).not.toBeInTheDocument();
+    });
+
+    // Expandir la tarjeta en MasterLibrary para inspeccionar su programación activa
+    fireEvent.click(screen.getByText('Regar las plantas'));
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/Lunes a Viernes/i).length).toBeGreaterThan(0);
     });
   });
 });

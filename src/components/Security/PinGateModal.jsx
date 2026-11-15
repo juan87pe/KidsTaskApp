@@ -1,12 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Lock, Delete, X, AlertCircle, Fingerprint, CheckCircle2 } from 'lucide-react';
-import { ChunkyButton } from '../Common/ChunkyButton';
+import { Lock, Delete, X, AlertCircle, Fingerprint, CheckCircle2, Clock } from 'lucide-react';
 
 export const PinGateModal = () => {
-  const { isPinModalOpen, setIsPinModalOpen, verifyPin, resetMasterPinAndUnlock } = useApp();
+  const {
+    isPinModalOpen,
+    setIsPinModalOpen,
+    verifyPin,
+    resetMasterPinAndUnlock,
+    verifyWebAuthn,
+    getRemainingLockoutSeconds
+  } = useApp();
   const [pin, setPin] = useState('');
   const [hasError, setHasError] = useState(false);
+  const [biometricError, setBiometricError] = useState('');
+  const [lockedSeconds, setLockedSeconds] = useState(0);
   const [isResetMode, setIsResetMode] = useState(false);
   const [resetSuccessMessage, setResetSuccessMessage] = useState(false);
 
@@ -14,32 +22,46 @@ export const PinGateModal = () => {
     if (isPinModalOpen) {
       setPin('');
       setHasError(false);
+      setBiometricError('');
       setIsResetMode(false);
       setResetSuccessMessage(false);
+      setLockedSeconds(getRemainingLockoutSeconds ? getRemainingLockoutSeconds() : 0);
     }
-  }, [isPinModalOpen]);
+  }, [isPinModalOpen, getRemainingLockoutSeconds]);
+
+  useEffect(() => {
+    if (!isPinModalOpen || lockedSeconds <= 0) return undefined;
+    const timer = setInterval(() => {
+      setLockedSeconds(prev => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isPinModalOpen, lockedSeconds]);
 
   if (!isPinModalOpen) return null;
 
   const handleDigit = (digit) => {
+    if (lockedSeconds > 0 && !isResetMode) return;
+    setBiometricError('');
     setPin(prev => {
       if (prev.length >= 4) return prev;
       const nextPin = prev + digit;
       if (nextPin.length === 4) {
         if (isResetMode) {
-          // Actualización de PIN maestro por biometría [REQ-AUTH-009]
           setResetSuccessMessage(true);
-          setTimeout(() => {
-            resetMasterPinAndUnlock(nextPin);
+          setTimeout(async () => {
+            await resetMasterPinAndUnlock(nextPin);
           }, 300);
         } else {
-          setTimeout(() => {
-            const isValid = verifyPin(nextPin);
-            if (!isValid) {
+          setTimeout(async () => {
+            const res = await verifyPin(nextPin);
+            if (!res?.ok) {
               setHasError(true);
               setPin('');
+              if (res?.lockedSeconds > 0) {
+                setLockedSeconds(res.lockedSeconds);
+              }
             }
-          }, 100);
+          }, 80);
         }
       }
       return nextPin;
@@ -48,14 +70,21 @@ export const PinGateModal = () => {
   };
 
   const handleDelete = () => {
+    if (lockedSeconds > 0 && !isResetMode) return;
     setPin(prev => prev.slice(0, -1));
     setHasError(false);
   };
 
   const handleBiometricUnlock = async () => {
-    setIsResetMode(true);
-    setPin('');
-    setHasError(false);
+    setBiometricError('');
+    const res = await verifyWebAuthn();
+    if (res?.ok) {
+      setIsResetMode(true);
+      setPin('');
+      setHasError(false);
+    } else {
+      setBiometricError(res?.error || 'No se pudo validar la biometría.');
+    }
   };
 
   return (
@@ -64,6 +93,7 @@ export const PinGateModal = () => {
         {/* Close button */}
         <button
           onClick={() => setIsPinModalOpen(false)}
+          aria-label="Cerrar"
           className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-full transition"
         >
           <X size={20} />
@@ -80,8 +110,8 @@ export const PinGateModal = () => {
           {isResetMode ? 'Restablecer PIN' : 'Acceso a Padres'}
         </h2>
         <p className="text-xs font-semibold text-slate-500 mt-1 mb-4">
-          {isResetMode 
-            ? 'Huella validada. Ingresa tu nuevo PIN de 4 dígitos'
+          {isResetMode
+            ? 'Biometría validada. Ingresa tu nuevo PIN de 4 dígitos'
             : 'Ingresa el PIN de seguridad de 4 dígitos'}
         </p>
 
@@ -101,9 +131,21 @@ export const PinGateModal = () => {
           ))}
         </div>
 
-        {hasError && (
+        {lockedSeconds > 0 && !isResetMode && (
+          <div className="flex items-center justify-center gap-1.5 text-amber-700 bg-amber-50 border border-amber-200 rounded-xl py-2 px-3 text-xs font-bold mb-4">
+            <Clock size={14} /> Demasiados intentos. Espera {lockedSeconds}s para intentar de nuevo.
+          </div>
+        )}
+
+        {hasError && lockedSeconds === 0 && (
           <div className="flex items-center justify-center gap-1.5 text-red-600 text-xs font-bold mb-4 animate-shake">
             <AlertCircle size={14} /> PIN incorrecto. Intenta de nuevo.
+          </div>
+        )}
+
+        {biometricError && (
+          <div className="flex items-center justify-center gap-1.5 text-rose-600 bg-rose-50 border border-rose-200 rounded-xl py-2 px-3 text-xs font-bold mb-4">
+            <AlertCircle size={14} /> {biometricError}
           </div>
         )}
 
@@ -118,24 +160,26 @@ export const PinGateModal = () => {
           {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(num => (
             <button
               key={num}
+              disabled={lockedSeconds > 0 && !isResetMode}
               onClick={() => handleDigit(String(num))}
-              className="h-14 rounded-squircle-md bg-white border-2 border-slate-200 shadow-chunky-slate font-bold text-2xl text-[#1E3A5F] hover:bg-slate-50 active:translate-y-1 active:border-b-2 transition"
+              className="h-14 rounded-squircle-md bg-white border-2 border-slate-200 shadow-chunky-slate font-bold text-2xl text-[#1E3A5F] hover:bg-slate-50 active:translate-y-1 active:border-b-2 transition disabled:opacity-40"
             >
               {num}
             </button>
           ))}
-          <div className="flex items-center justify-center">
-            <span className="text-xs font-bold text-slate-400">PIN: 1234</span>
-          </div>
+          <div />
           <button
+            disabled={lockedSeconds > 0 && !isResetMode}
             onClick={() => handleDigit('0')}
-            className="h-14 rounded-squircle-md bg-white border-2 border-slate-200 shadow-chunky-slate font-bold text-2xl text-[#1E3A5F] hover:bg-slate-50 active:translate-y-1 active:border-b-2 transition"
+            className="h-14 rounded-squircle-md bg-white border-2 border-slate-200 shadow-chunky-slate font-bold text-2xl text-[#1E3A5F] hover:bg-slate-50 active:translate-y-1 active:border-b-2 transition disabled:opacity-40"
           >
             0
           </button>
           <button
+            disabled={lockedSeconds > 0 && !isResetMode}
             onClick={handleDelete}
-            className="h-14 rounded-squircle-md bg-rose-50 border-2 border-rose-200 text-rose-600 shadow-chunky-gray flex items-center justify-center active:translate-y-1 transition"
+            aria-label="Borrar"
+            className="h-14 rounded-squircle-md bg-rose-50 border-2 border-rose-200 text-rose-600 shadow-chunky-gray flex items-center justify-center active:translate-y-1 transition disabled:opacity-40"
           >
             <Delete size={22} />
           </button>
@@ -158,10 +202,6 @@ export const PinGateModal = () => {
             Cancelar restablecimiento
           </button>
         )}
-
-        <p className="text-[11px] text-slate-400 mt-2">
-          (PIN por defecto para demo: <strong className="text-slate-600">1234</strong>)
-        </p>
       </div>
     </div>
   );

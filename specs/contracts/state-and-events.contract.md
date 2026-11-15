@@ -1,13 +1,13 @@
-# Contrato de Estados y Protocolo de Eventos
+# Contrato de Estados y API de Contexto (`AppContext`)
 
-> **Versión:** 1.0.0  
-> **Área:** Contratos de Interfaz y Transiciones de Estado  
+> **Versión:** 1.1.0  
+> **Área:** Contratos de Interfaz, Transiciones de Estado y Métodos de `AppContext`  
 
 ---
 
 ## 1. Ciclo de Vida de una Asignación Diaria (`DailyAssignment`)
 
-Una tarea diaria asignada a un hijo transita por los siguientes estados discretos:
+Una tarea diaria asignada a un hijo en `todayAssignments` transita por los siguientes estados discretos:
 
 ```mermaid
 stateDiagram-v2
@@ -17,112 +17,88 @@ stateDiagram-v2
     pending --> approved: Padre marca Check directo (Modo parent_only o manual)
     
     requested --> approved: Padre aprueba en Centro de Aprobaciones / Ficha (+Puntos)
-    requested --> rejected: Padre rechaza en Centro de Aprobaciones (0 Puntos)
+    requested --> pending: Padre rechaza en Centro de Aprobaciones (0 Puntos, niño puede reintentar)
     
-    rejected --> pending: Niño reintenta la tarea
+    approved --> missed: Corrección retroactiva en historial (Padre desmarca)
+    missed --> approved: Corrección retroactiva en historial (Padre valida olvido -> Bono de Justicia)
     
-    approved --> uncompleted: Corrección retroactiva (Padre desmarca -> Resta Puntos)
-    uncompleted --> approved: Corrección retroactiva (Padre valida olvido -> Suma Puntos)
-    
-    pending --> uncompleted: Cierre automático de jornada sin completar
+    pending --> missed: Cierre automático de jornada sin completar
+    requested --> missed: Cierre automático de jornada sin aprobar
 ```
 
-### Reglas de Transición:
-1. `pending -> requested`: Solo invocable por el rol `child`.
-2. `requested -> approved`: Requiere rol `parent`. Dispara evento `TRANSACTION_CREATED` con `type: 'task_reward'`.
-3. `requested -> rejected`: Requiere rol `parent`. No altera el balance de puntos.
-4. `approved -> uncompleted`: Requiere rol `parent`. Dispara evento compensatorio que deduce los puntos originales.
+### Reglas de Transición y Guardas de Rol:
+1. `pending -> requested`: Invocable por el rol `child` mediante `markTaskAsRequestedByKid(taskId)`.
+2. `requested -> approved` / `pending -> approved`: Requiere `activeRole === 'parent'` (`approveTask(assignmentId)`). Obtiene el tutor activo internamente (`activeTutor?.name || 'Papás'`) y emite transacción `task_reward`.
+3. `requested -> pending`: Requiere `activeRole === 'parent'` (`rejectTask(assignmentId)`). Devuelve la tarea a `'pending'` sin alterar el balance ni usar estado intermedio `'rejected'`.
+4. `approved -> missed` (en historial): Requiere `activeRole === 'parent'` (`modifyPastTaskValidation(dateStr, childId, taskId)`).
+5. `missed | uncompleted | pending -> approved` (en historial): Requiere `activeRole === 'parent'` (`modifyPastTaskValidation(dateStr, childId, taskId)`).
 
 ---
 
-## 2. Ciclo de Canje de Premios (`Reward Redemption`)
+## 2. Ciclo de Canje de Premios (`Reward` & `PendingRedemption`)
 
 ```mermaid
 stateDiagram-v2
     [*] --> Available: Saldo >= pointsCost Y NOT isLocked
     
-    Available --> RedemptionRequested: Niño solicita canje en Tienda
+    Available --> RedemptionRequested: Niño solicita canje (requestRewardRedemption)
     
-    RedemptionRequested --> RedemptionApproved: Padre autoriza en Centro de Aprobaciones
-    RedemptionRequested --> RedemptionDenied: Padre deniega canje
+    RedemptionRequested --> RedemptionApproved: Padre autoriza (authorizeRedemption)
+    RedemptionRequested --> RedemptionDenied: Padre deniega (denyRedemption)
     
     RedemptionApproved --> [*]: Puntos descontados del saldo
-    RedemptionApproved --> Refunded: Padre reembolsa en Calendario de Auditoría (+Puntos)
+    RedemptionApproved --> Refunded: Padre reembolsa en Calendario (refundRedemption)
     
     RedemptionDenied --> Available: Puntos se mantienen intactos
 ```
 
 ---
 
-## 3. Protocolo de Reordenamiento Secuencial (`Drag & Drop / Arrows`)
+## 3. Protocolo de Reordenamiento Secuencial (`moveTaskOrder` & Drag & Drop)
 
-1. **Payload del Evento `REORDER_DAILY_TASKS`:**
-   ```json
-   {
-     "childId": "child-mateo",
-     "date": "2026-08-28",
-     "orderedTaskIds": ["task-102", "task-101", "task-103", "task-104"]
-   }
-   ```
-2. **Postcondición:** Cada tarea listada actualiza su atributo `orderIndex = index_in_array` de forma continua (`0, 1, 2, ...`).
+1. **Métodos en `AppContext`:** `moveTaskOrder(assignmentId, direction)` y `reorderTasks(childId, orderedTaskIds)`.
+2. **Postcondición:** Cada tarea actualiza su atributo `orderIndex` de forma continua en **base 1** (`1, 2, 3, ...`).
 
 ---
 
 ## 4. Protocolo de Detección de Duplicados
 
-Cuando se ejecuta `INJECT_ROUTINE` o `ASSIGN_TASK` (tanto para inyección masiva de rutinas como para asignación de una tarea maestra individual):
-1. El sistema evalúa: `existingTasks = dailyAssignments.filter(t => t.childId === childId && t.date === targetDate && t.title.toLowerCase().trim() === candidate.title.toLowerCase().trim())`.
-2. Si `existingTasks.length > 0`:
-   - El sistema suspende la inserción y despacha el evento de UI `TRIGGER_DUPLICATE_MODAL`.
-   - Si el usuario selecciona `'omit'`: La tarea en conflicto se descarta del lote a insertar (se conserva únicamente la regla de programación sin duplicar la instancia en la jornada de hoy).
-   - Si el usuario selecciona `'allow_x2'`: La tarea se inserta con `instanceTag: 'instance_' + (existingTasks.length + 1)` y se preserva `masterTaskId`.
+Al inyectar rutinas (`injectRoutine(childId, routineId, allowDuplicates)`) o asignar tareas maestras (`assignMasterTaskToChild(childId, masterTaskId, customSchedule = 'today', scheduleDetails = '', allowDuplicate = true)`):
+1. Se evalúa: `existingTasks = todayAssignments.filter(t => t.childId === childId && t.date === targetDate && t.title.toLowerCase().trim() === candidate.title.toLowerCase().trim())`.
+2. Si `existingTasks.length > 0`, la UI abre `DuplicateDetectionModal`:
+   - `'omit'`: Se omite la duplicación en `todayAssignments` conservando la regla en `masterTasks`.
+   - `'allow_x2'`: Inserta instancia con `instanceTag: 'instance_' + (existingTasks.length + 1)` y preserva `masterTaskId`.
 
 ---
 
-## 5. Protocolo de Evaluación Temporal de Asignaciones (`shouldScheduleApplyOnDate`)
+## 5. Protocolo de Evaluación Temporal (`shouldScheduleApplyOnDate`)
 
-Al asignar una tarea maestra o al generarse el inicio de una nueva jornada (`executeDailyReset`), el sistema determina si una regla de programación aplica para una fecha determinada `targetDateStr` mediante la función pura `shouldScheduleApplyOnDate(assignment, targetDateStr)`:
-1. **Verificación de Exclusiones y Pausas:**
-   - Si `assignment.skippedDate === targetDateStr`: Retorna `false` (omisión exclusiva para esa fecha).
-   - Si `assignment.isPaused` y `assignment.pausedUntil && assignment.pausedUntil > targetDateStr`: Retorna `false` (suspensión activa).
-2. **Evaluación por Modalidad (`scheduleType`):**
-   - `'today'`: Retorna `true` solo si `targetDateStr` coincide con la fecha de asignación.
-   - `'daily'`: Retorna `true` todos los días.
-   - `'weekdays'`: Retorna `true` si el día de la semana de `targetDateStr` está entre lunes y viernes (1 a 5).
-   - `'weekly'`: Retorna `true` si el nombre o índice del día de la semana de `targetDateStr` está contenido en `scheduleDetails` (ej. `["Lunes", "Jueves"]`).
-   - `'specific_date'`: Retorna `true` únicamente si `targetDateStr === scheduleDetails`.
-   - `'date_range'`: Retorna `true` si `targetDateStr >= startDate && targetDateStr <= endDate`.
+Evaluación por `scheduleType` (6 modalidades):
+- `'today'`: Aplica solo el día de creación (`scheduleDetails === targetDateStr` o fecha actual).
+- `'daily'`: Aplica todos los días.
+- `'weekdays'`: Aplica de lunes a viernes (días `1` a `5`).
+- `'weekly'`: Aplica si el día de la semana de `targetDateStr` está en `scheduleDetails` (ej. `["Lunes", "Jueves"]`).
+- `'specific_date'`: Aplica si `targetDateStr === scheduleDetails`.
+- `'date_range'`: Aplica si `targetDateStr >= startDate && targetDateStr <= endDate` (`scheduleDetails` objeto `{ start, end }` o cadena `"YYYY-MM-DD al YYYY-MM-DD"`).
+- **Exclusiones:** Retorna `false` si `skippedDate === targetDateStr` o si `isPaused && pausedUntil && pausedUntil > targetDateStr`.
 
 ---
 
-## 6. Protocolo de Cierre de Jornada y Archivado Histórico (`DAILY_RESET`)
+## 6. Protocolo de Cierre de Jornada (`executeDailyReset`)
 
-A las 23:59:59 o al ejecutarse la transición de día:
-1. **Consolidación en `calendarHistory`:**
-   - Las instancias de `todayAssignments` de cada hijo se archivan en `calendarHistory[dateStr][childId]`.
-   - Las tareas en estado `'pending'` o `'requested'` transitan a estado `'missed'`.
-   - Los bonos, sanciones y canjes de la jornada se asocian a la entrada histórica de la fecha.
-   - Se calcula el `netPoints` y el `status` del mapa de calor (`full`, `partial`, `missed`, `empty`).
-2. **Liquidación y Reinicio de Saldo:**
-   - Si `pointsRule === 'daily_reset'`, o si `pointsRule === 'weekly_reset'` y `dayOfWeek === Domingo (0)`:
-     - Si `autoLiquidation.enabled === true` y `child.currentPoints > 0`: Emite transacción `reward_redemption` liquidando el saldo a 0 y registrando la compensación monetaria o en premio.
-     - Si `autoLiquidation.enabled === false`: El saldo `currentPoints` se reinicia a 0.
-   - Si `pointsRule === 'continuous'`: El saldo `currentPoints` permanece intacto para el día siguiente.
+Ejecutado automáticamente al iniciar/hidratar o cruzar las `23:59:59` cuando `lastResetDate < todayStr` (idempotente por fecha y `tx-reset-${childId}-${closingDate}`):
+1. Archiva `todayAssignments` en `calendarHistory[closingDate][childId]`, convirtiendo tareas `pending`/`requested` a `'missed'` y marcando `isClosed: true` solo cuando corresponde a cierre de ciclo (`daily_reset` o domingo en `weekly_reset`).
+2. En `daily_reset` o domingo de `weekly_reset`, si `currentPoints > 0`:
+   - `autoLiquidation.enabled === true`: emite `reward_redemption` por `-currentPoints`.
+   - `autoLiquidation.enabled === false`: emite `points_expiration` por `-currentPoints`.
+3. Regenera `todayAssignments` para `todayStr` evaluando `shouldScheduleApplyOnDate`.
 
 ---
 
-## 7. Protocolo de Reversión y Auditoría Retroactiva
+## 7. Protocolo de Auditoría Retroactiva (`ParentCalendarAudit`)
 
-1. **Reversión de Tarea Aprobada Pasada (`AUDIT_REVOKE_TASK`):**
-   - Transición: `approved -> uncompleted` con `isRetroactivelyModified: true`.
-   - Emisión de transacción `retroactive_adjustment` por `-task.points`.
-   - Regla de compensación en saldo: Si el hogar opera bajo `daily_reset` o `weekly_reset` y la fecha auditada pertenece a un ciclo anterior cerrado, se reduce únicamente el acumulado histórico `totalPointsEarned` (nivel del niño) y se emite la transacción `retroactive_adjustment` en la fecha contable pasada; el saldo disponible de la jornada activa (`currentPoints`) no se altera, evitando saldos negativos o deducciones sobre la jornada actual por movimientos de ciclos contables ya cerrados.
-2. **Reembolso de Canje Pasado (`REFUND_REDEMPTION`):**
-   - Transición idempotente: Solo ejecutable si `redemption.isRefunded === false`.
-   - Marca la transacción de canje original como `isReversed: true` y `reversedBy: tutor.name`.
-   - Emisión de transacción compensatoria `refund_reversal` por `+pointsCost`.
-   - Restitución inmediata al saldo del niño (`currentPoints += pointsCost`).
-3. **Anulación de Sanción / Bono Pasado (`REVERT_BONUS_OR_PENALTY`):**
-   - Marca el registro en `penaltiesList` o `bonuses` como `isReversed: true`.
-   - Emite una transacción compensatoria de tipo `retroactive_adjustment` con signo invertido.
-   - Recalcula el `netPoints` del día y el saldo disponible del niño.
+1. **`modifyPastTaskValidation(dateStr, childId, taskId)`:**
+   - **Revocación (`approved -> missed`):** Registra `retroactive_adjustment` por `-task.points` en `dateStr`. Si la fecha pertenece a un ciclo cerrado (`daily_reset`/`weekly_reset`), **no** altera `currentPoints` de hoy; en ciclo abierto/`continuous`, deduce con piso `0`. Ajusta `totalPointsEarned` sin degradar `level`.
+   - **Validación olvidada (`missed | uncompleted | pending -> approved`, Opción B2 Bono de Justicia):** Actualiza el historial de `dateStr` y emite `retroactive_adjustment` por `+task.points` con fecha del ciclo activo de hoy (`todayStr`), acreditando tanto `currentPoints` como `totalPointsEarned`.
+2. **`refundRedemption(redemptionId, childId, dateStr)`:** Idempotente si `isRefunded === false`; marca `isReversed: true` en la transacción original y emite `refund_reversal` por `+pointsCost` acreditado al ciclo activo.
+3. **`revertPastBonusOrPenalty(dateStr, childId, itemId, itemType)`:** Marca `isReversed: true` y emite `retroactive_adjustment` compensatorio recalibrando `netPoints` y el balance proyectado.

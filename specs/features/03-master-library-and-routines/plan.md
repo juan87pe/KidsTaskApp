@@ -5,36 +5,35 @@
 
 ---
 
-## 1. Arquitectura y Componentes Clave
+## 1. Target Scope & File Boundary
 
-- **Componentes:**
-  - `src/components/Parent/MasterLibrary.jsx`: Vista de biblioteca con pestañas "Banco de Tareas" y "Plantillas de Rutinas", visor interactivo de asignaciones.
-  - `src/components/Parent/TaskMasterModal.jsx`: Modal CRUD de tareas maestras (puntos, icono, modo aprobación, notas).
+- **Modify:**
+  - `src/components/Parent/MasterLibrary.jsx`: Pestañas "Banco de Tareas" y "Plantillas de Rutinas", visor interactivo de asignaciones.
+  - `src/components/Parent/TaskMasterModal.jsx`: Modal CRUD de tareas maestras.
   - `src/components/Parent/RoutineMasterModal.jsx`: Constructor de rutinas con selección de tareas y orden secuencial.
-  - `src/components/Parent/AssignMasterTaskModal.jsx`: Modal con selector de 5 modalidades de programación temporal.
-  - `src/components/Parent/UnassignOrPauseModal.jsx`: Diálogo modal contextual para desasignar o pausar tareas por día, período o permanentemente.
-  - `src/components/Parent/InjectRoutineModal.jsx`: Modal de inyección directa de rutinas a un hijo.
-  - `src/components/Parent/DuplicateDetectionModal.jsx`: Modal preventivo para omitir o duplicar (x2).
-- **Estado Contextual:** `masterTasks`, `masterRoutines`, `assignMasterTask()`, `injectRoutine()`, `unassignOrPauseChildTask()`.
+  - `src/components/Parent/AssignMasterTaskModal.jsx`: Selector de **6 modalidades** (`today`, `daily`, `weekdays`, `weekly`, `specific_date`, `date_range`).
+  - `src/components/Parent/UnassignOrPauseModal.jsx`: Diálogo contextual con soporte para todas las modalidades incluyendo `weekdays`.
+  - `src/components/Parent/InjectRoutineModal.jsx` y `src/components/Parent/DuplicateDetectionModal.jsx`.
+  - `src/context/AppContext.jsx`: `assignMasterTaskToChild`, `injectRoutineToChild`, `unassignOrPauseChildTask`, `shouldScheduleApplyOnDate`.
+  - `src/test/features/03-master-library-and-routines.test.jsx`.
 
 ---
 
 ## 2. Checklist de Tareas Atómicas
 
-- [x] `TASK-LIB-01`: Diseñar esquema de persistencia para `masterTasks` y `masterRoutines` en `AppContext.jsx`.
-- [x] `TASK-LIB-02`: Desarrollar `MasterLibrary.jsx` con navegación por pestañas y buscador/filtro.
-- [x] `TASK-LIB-03`: Implementar `TaskMasterModal.jsx` con soporte para icono, puntos, modo de aprobación y campo opcional de notas.
-- [x] `TASK-LIB-04`: Construir `RoutineMasterModal.jsx` permitiendo selección de tareas del catálogo y reordenamiento de secuencia.
-- [x] `TASK-LIB-05`: Implementar `AssignMasterTaskModal.jsx` con soporte completo para las 5 modalidades temporales (Hoy, Diaria, Semanal, Fecha, Rango).
-- [x] `TASK-LIB-06`: Desarrollar el visor interactivo de asignaciones activas dentro de `MasterLibrary.jsx` (hijos, recurrencia, botones de acción).
-- [x] `TASK-LIB-07`: Implementar `DuplicateDetectionModal.jsx` y la lógica de detección previa al insertar tareas en `dailyAssignments`.
-- [x] `TASK-LIB-08`: Desarrollar `InjectRoutineModal.jsx` para inyección en 1-clic desde la Ficha Diaria.
-- [x] `TASK-LIB-09`: Crear pruebas de integración para el motor de duplicados, reutilización de tareas y programación temporal.
-- [x] `TASK-LIB-10`: Unificar la visualización de tareas en el catálogo general (`masterTasks`) para incluir todas las tareas de rutinas con sus insignias asociadas y persistencia bidireccional al crear tareas dentro de una rutina.
-- [x] `TASK-LIB-11`: Implementar `UnassignOrPauseModal.jsx` con opciones dinámicas según `scheduleType` (hoy, N días de pausa, permanentes).
-- [x] `TASK-LIB-12`: Extender `unassignOrPauseChildTask` en `AppContext.jsx` y conectarlo a `MasterLibrary.jsx` con visualización de estado en pausa.
-- [x] `TASK-LIB-13`: Actualizar y expandir la suite de pruebas BDD en `src/test/features/03-master-library-and-routines.test.jsx`.
-- [x] `TASK-LIB-14`: Integrar filtro de vigencia temporal `shouldScheduleApplyOnDate` en asignaciones de biblioteca y preservar metadatos (`scheduleDetails`, `masterTaskId`).
-- [x] `TASK-LIB-15`: Habilitar detección preventiva de duplicados para asignación de tareas individuales (`AssignMasterTaskModal`) conectándolo con `DuplicateDetectionModal`.
-- [x] `TASK-LIB-16`: Implementar expiración dinámica de pausas (`pausedUntil > today`) y omisión por fecha (`skippedDate`) garantizando reanudación automática.
+- [x] `TASK-LIB-01`: Diseñar esquema de persistencia para `masterTasks` y `masterRoutines` en `AppContext.jsx`. (`[REQ-LIB-001]`)
+- [x] `TASK-LIB-02`: Desarrollar `MasterLibrary.jsx` con navegación por pestañas y buscador/filtro. (`[REQ-LIB-001]`, `[REQ-LIB-007]`)
+- [x] `TASK-LIB-03`: Implementar `TaskMasterModal.jsx` con soporte para icono, puntos, modo de aprobación y campo opcional de notas. (`[REQ-LIB-002]`)
+- [x] `TASK-LIB-04`: Construir `RoutineMasterModal.jsx` permitiendo selección de tareas del catálogo y reordenamiento de secuencia. (`[REQ-LIB-003]`, `[REQ-LIB-004]`)
+- [x] `TASK-LIB-05`: Completar las 6 modalidades temporales en `AssignMasterTaskModal.jsx` y `UnassignOrPauseModal.jsx` (añadiendo `'weekdays'`). (`[REQ-LIB-005]`, `[REQ-LIB-008]`)
+- [x] `TASK-LIB-06`: Desarrollar visor interactivo de asignaciones activas en `MasterLibrary.jsx`. (`[REQ-LIB-007]`)
+- [x] `TASK-LIB-07`: Implementar `DuplicateDetectionModal.jsx` y detección previa sobre `todayAssignments`. (`[REQ-LIB-006]`)
+- [x] `TASK-LIB-08`: Desarrollar `InjectRoutineModal.jsx` y unificación de tareas de rutinas en catálogo general. (`[REQ-LIB-009]`, `[REQ-LIB-010]`)
+- [x] `TASK-LIB-09`: Integrar `shouldScheduleApplyOnDate` y expiración dinámica de pausas (`pausedUntil`) y omisiones (`skippedDate`). (`[REQ-LIB-005]`, `[REQ-LIB-008]`)
+- [x] `TASK-LIB-10`: Ampliar `src/test/features/03-master-library-and-routines.test.jsx` cubriendo `weekdays` en asignación y pausa. (`[REQ-LIB-005]`, `[REQ-LIB-008]`)
 
+---
+
+## 3. Test Plan
+
+- Ejecutar `npm.cmd test -- src/test/features/03-master-library-and-routines.test.jsx` verificando creación de tarea maestra, inyección de rutina con duplicados, programación `weekly` y `weekdays`, pausa/omisión contextual, expiración de pausas y unificación de catálogo.

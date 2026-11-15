@@ -5,7 +5,7 @@ import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 
 export const ProfileSelector = () => {
-  const { data, selectKidProfile, openParentGate } = useApp();
+  const { data, selectChildProfile, openParentGate } = useApp();
 
   return (
     <div className="min-h-screen bg-[#FDFBF7] flex flex-col items-center justify-center p-4 sm:p-6 select-none">
@@ -35,7 +35,7 @@ export const ProfileSelector = () => {
           {data.children.map(child => (
             <GlassCard
               key={child.id}
-              onClick={() => selectKidProfile(child.id)}
+              onClick={() => selectChildProfile(child.id)}
               className="relative overflow-hidden group hover:scale-[1.02] transition-transform duration-200 border-2"
               style={{ borderColor: child.borderColor, backgroundColor: child.bgColor }}
             >
@@ -109,7 +109,13 @@ export const ProfileSelector = () => {
 
         {/* Family info footer */}
         <div className="text-center pt-2 text-xs text-slate-400">
-          <span>Modo {data.family.pointsRule === 'cumulative' ? '⭐ Puntos Acumulativos' : 'Puntos Diarios'}</span> • PIN demo: 1234
+          <span>
+            Modo {data.family.pointsRule === 'continuous'
+              ? '⭐ Puntos Acumulativos'
+              : data.family.pointsRule === 'weekly_reset'
+              ? '📅 Reinicio Semanal'
+              : '🔄 Puntos Diarios'}
+          </span>
         </div>
       </div>
     </div>
