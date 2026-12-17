@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { AppProvider, useApp } from '../../context/AppContext';
 import { App } from '../../App';
 import { KidDashboard } from '../../components/Kid/KidDashboard';
@@ -386,5 +386,97 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
     });
 
     expect(appContextValue.data.masterTasks.find(m => m.id === 'mt-1')?.title).toBe(originalMasterTitle);
+  });
+
+  it('Escenario 11: Tarea obligatoria bloquea canjes en la tienda hasta su aprobación [REQ-TASK-013]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    // Padre crea una tarea obligatoria para Mateo
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+    act(() => {
+      appContextValue.addQuickTaskToChildDay('child-mateo', {
+        title: 'Ordenar escritorio',
+        points: 10,
+        isMandatory: true
+      });
+    });
+
+    // Cambiar a niño Mateo y tratar de canjear premio de 80 pts (tiene 150 pts)
+    act(() => {
+      appContextValue.selectChildProfile('child-mateo');
+    });
+
+    const attempt = appContextValue.requestRewardRedemption('rew-2');
+    expect(attempt.ok).toBe(false);
+    expect(attempt.error).toMatch(/tareas obligatorias/i);
+
+    // Padre aprueba la tarea obligatoria
+    const mandatoryTask = appContextValue.data.todayAssignments.find(t => t.title === 'Ordenar escritorio');
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+    act(() => {
+      appContextValue.approveTask(mandatoryTask.id);
+    });
+
+    // Ahora Mateo sí puede solicitar el canje
+    act(() => {
+      appContextValue.selectChildProfile('child-mateo');
+    });
+    let okAttempt;
+    act(() => {
+      okAttempt = appContextValue.requestRewardRedemption('rew-2');
+    });
+    expect(okAttempt.ok).toBe(true);
+  });
+
+  it('Escenario 12: Aviso rápido de tareas marcadas por el niño sin revisar al cierre (unreviewed) [REQ-TASK-014]', async () => {
+    let appContextValue;
+    const TestConsumer = () => {
+      appContextValue = useApp();
+      return <ApprovalsHub />;
+    };
+
+    render(
+      <AppProvider>
+        <TestConsumer />
+      </AppProvider>
+    );
+
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+
+    // En INITIAL_DATA asg-2 ('Lavarse los dientes', 10 pts, Mateo) está en status 'requested' en '2026-08-25'
+    act(() => {
+      appContextValue.executeDailyReset('2026-08-25');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Aviso Rápido: Quedaron/i)).toBeInTheDocument();
+    });
+
+    const ptsBefore = appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints;
+    const approveQuickBtn = screen.getAllByRole('button', { name: /Aprobar \(\+10\)/i })[0];
+    fireEvent.click(approveQuickBtn);
+
+    await waitFor(() => {
+      const mateo = appContextValue.data.children.find(c => c.id === 'child-mateo');
+      expect(mateo.currentPoints).toBe(ptsBefore + 10);
+      expect(appContextValue.getUnreviewedPastTasks().length).toBe(0);
+    });
   });
 });

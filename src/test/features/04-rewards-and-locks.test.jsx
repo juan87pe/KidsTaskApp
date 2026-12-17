@@ -336,4 +336,199 @@ describe('Feature 04: Premios, Costos y Bloqueos Temporales (BDD Scenarios)', ()
     const insufficientBtn = within(jugueteCard).getByRole('button', { name: /Faltan 100 pts/i });
     expect(insufficientBtn).toBeDisabled();
   });
+
+  it('Escenario 5: Cupones persistentes (inmunes al corte), control exclusivo parental y puntajes libres (3 pts) [REQ-REW-002] [REQ-REW-009]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+
+    // Crear premio con puntaje libre pequeño (3 puntos)
+    act(() => {
+      appContextValue.saveReward({
+        title: 'Sticker brillante',
+        pointsCost: 3,
+        iconSvg: '✨',
+        availableFor: 'all'
+      });
+    });
+
+    const sticker = appContextValue.data.rewards.find(r => r.title === 'Sticker brillante');
+    expect(sticker).toBeDefined();
+    expect(sticker.pointsCost).toBe(3);
+
+    // Otorgar cupón directo parental a Mateo
+    let granted;
+    act(() => {
+      granted = appContextValue.grantCouponToChild('child-mateo', sticker.id, 'Compensación por error');
+    });
+    expect(granted.ok).toBe(true);
+    expect(appContextValue.data.coupons.find(c => c.id === granted.coupon.id).status).toBe('active');
+
+    // Cambiar a niño: no puede marcar ni eliminar cupones (control exclusivo parental)
+    act(() => {
+      appContextValue.selectChildProfile('child-mateo');
+    });
+    const kidAttempt = appContextValue.markCouponAsUsed(granted.coupon.id);
+    expect(kidAttempt.ok).toBe(false);
+
+    // Volver a padre y marcar como utilizado
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+    act(() => {
+      appContextValue.markCouponAsUsed(granted.coupon.id);
+    });
+    expect(appContextValue.data.coupons.find(c => c.id === granted.coupon.id).status).toBe('used');
+  });
+
+  it('Escenario 6: Puntos apartados (Escrow) impiden doble gasto y sobreviven al cierre diario [REQ-REW-006] [REQ-REW-007]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+      </AppProvider>
+    );
+
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+
+    // Activar daily_reset con premio proporcional (20 pts = 20 min Tablet/TV)
+    await act(async () => {
+      await appContextValue.updateFamilySettings({
+        pointsRule: 'daily_reset',
+        autoLiquidation: {
+          enabled: true,
+          rewardType: 'time_minutes',
+          rewardTitle: 'Tablet o TV',
+          pointsPerUnitBase: 20,
+          unitsPerBase: 20,
+          unitLabel: 'min'
+        }
+      });
+    });
+
+    // Crear premio de 20 pts y dar 20 pts hoy a Mateo
+    act(() => {
+      appContextValue.saveReward({ title: 'Helado de fresa', pointsCost: 20, iconSvg: '🍦', availableFor: 'all' });
+      appContextValue.applyQuickPoints('child-mateo', 20, 'Tareas del día', true);
+    });
+    const helado = appContextValue.data.rewards.find(r => r.title === 'Helado de fresa');
+
+    // Mateo pide el Helado (20 pts) -> puntos quedan apartados
+    act(() => {
+      appContextValue.selectChildProfile('child-mateo');
+    });
+    let req1;
+    act(() => {
+      req1 = appContextValue.requestRewardRedemption(helado.id);
+    });
+    expect(req1.ok).toBe(true);
+    expect(appContextValue.getAvailablePointsForChild('child-mateo')).toBe(0);
+
+    // Intentar pedirlo de nuevo (doble gasto) -> BLOQUEADO
+    const req2 = appContextValue.requestRewardRedemption(helado.id);
+    expect(req2.ok).toBe(false);
+
+    // Llega la medianoche sin que el padre aprobara -> puntos apartados NO se convierten en TV
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    act(() => {
+      appContextValue.executeDailyReset(todayStr);
+    });
+
+    const pendingHelado = appContextValue.data.pendingRedemptions.find(r => r.id === req1.redemption.id);
+    expect(pendingHelado.reservedFromClosedCycle).toBe(true);
+    // No debe haberse generado cupón de auto-liquidación de TV para hoy (todos los 20 pts estaban apartados)
+    expect(appContextValue.data.coupons.find(c => c.id === `cpn-reset-child-mateo-${todayStr}`)).toBeUndefined();
+
+    // Al día siguiente el padre autoriza el Helado -> entrega el Cupón del Helado aunque currentPoints sea 0
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+    let authRes;
+    act(() => {
+      authRes = appContextValue.authorizeRedemption(req1.redemption.id);
+    });
+    expect(authRes.ok).toBe(true);
+    expect(appContextValue.data.coupons.find(c => c.rewardTitle === 'Helado de fresa' && c.status === 'active')).toBeDefined();
+  });
+
+  it('Escenario 7: Premio Especial ligado a tareas determinadas (costo 0 pts y alcance diario) [REQ-REW-002] [REQ-REW-006]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+      </AppProvider>
+    );
+
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+
+    // Crear premio especial de 0 pts que requiere completar 'mt-3' (Deberes escolares) en el día
+    act(() => {
+      appContextValue.saveReward({
+        title: 'Jugar PlayStation',
+        pointsCost: 0,
+        iconSvg: '🎮',
+        isSpecial: true,
+        requiredMasterTaskIds: ['mt-3'],
+        requirementScope: 'daily',
+        availableFor: 'all'
+      });
+    });
+
+    const specialRew = appContextValue.data.rewards.find(r => r.title === 'Jugar PlayStation');
+    expect(specialRew.pointsCost).toBe(0);
+
+    // En INITIAL_DATA Mateo tiene 'asg-3' (masterTaskId: 'mt-3') aún en 'pending' -> NO puede canjear
+    act(() => {
+      appContextValue.selectChildProfile('child-mateo');
+    });
+    const blocked = appContextValue.requestRewardRedemption(specialRew.id);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.error).toMatch(/premio especial/i);
+
+    // Padre aprueba 'asg-3'
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+    act(() => {
+      appContextValue.approveTask('asg-3');
+    });
+
+    // Ahora Mateo sí puede canjear el premio especial de 0 pts
+    act(() => {
+      appContextValue.selectChildProfile('child-mateo');
+    });
+    let ok;
+    act(() => {
+      ok = appContextValue.requestRewardRedemption(specialRew.id);
+    });
+    expect(ok.ok).toBe(true);
+  });
 });

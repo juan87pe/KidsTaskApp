@@ -12,6 +12,7 @@
     "todayAssignments",
     "rewards",
     "pendingRedemptions",
+    "coupons",
     "transactions",
     "calendarHistory"
   ],
@@ -45,6 +46,10 @@
     "pendingRedemptions": {
       "type": "array",
       "items": { "$ref": "#/$defs/PendingRedemption" }
+    },
+    "coupons": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/RewardCoupon" }
     },
     "transactions": {
       "type": "array",
@@ -81,7 +86,12 @@
           "type": "object",
           "properties": {
             "enabled": { "type": "boolean" },
-            "rewardType": { "type": "string", "enum": ["money_allowance", "custom_reward"] },
+            "rewardId": { "type": ["string", "null"] },
+            "rewardType": { "type": "string", "enum": ["time_minutes", "money_allowance", "proportional_unit", "custom_reward"] },
+            "rewardTitle": { "type": "string" },
+            "pointsPerUnitBase": { "type": "number", "minimum": 1 },
+            "unitsPerBase": { "type": "number", "minimum": 0.01 },
+            "unitLabel": { "type": "string" },
             "conversionRate": { "type": "number", "minimum": 0 },
             "currencySymbol": { "type": "string" },
             "customRewardTitle": { "type": "string" },
@@ -112,6 +122,7 @@
         "avatar": { "type": "string" },
         "currentPoints": { "type": "integer", "minimum": 0 },
         "totalPointsEarned": { "type": "integer", "minimum": 0 },
+        "completedTasksCount": { "type": "integer", "minimum": 0 },
         "colorTheme": { "type": "string" },
         "level": { "type": ["string", "integer"] }
       }
@@ -126,6 +137,7 @@
         "description": { "type": "string" },
         "category": { "type": "string" },
         "defaultPoints": { "type": "integer", "minimum": 0 },
+        "isMandatory": { "type": "boolean" },
         "defaultApprovalMode": {
           "type": "string",
           "enum": ["kid_request", "parent_only"]
@@ -190,10 +202,14 @@
         "title": { "type": "string" },
         "note": { "type": "string" },
         "points": { "type": "integer", "minimum": 0 },
+        "isMandatory": { "type": "boolean" },
+        "isRepairTask": { "type": "boolean" },
+        "repairSourceDate": { "type": ["string", "null"] },
+        "repairSourceTaskId": { "type": ["string", "null"] },
         "orderIndex": { "type": "integer", "minimum": 1 },
         "status": {
           "type": "string",
-          "enum": ["pending", "requested", "approved", "rejected", "missed", "uncompleted"]
+          "enum": ["pending", "requested", "approved", "rejected", "missed", "uncompleted", "unreviewed", "incomplete_revoked"]
         },
         "approvalMode": {
           "type": "string",
@@ -214,7 +230,15 @@
         "id": { "type": "string" },
         "familyId": { "type": "string" },
         "title": { "type": "string" },
-        "pointsCost": { "type": "integer", "minimum": 1 },
+        "pointsCost": { "type": "integer", "minimum": 0 },
+        "isProportional": { "type": "boolean" },
+        "proportionalType": { "type": ["string", "null"], "enum": ["time_minutes", "money_allowance", "proportional_unit", null] },
+        "pointsPerUnitBase": { "type": ["number", "null"], "minimum": 1 },
+        "unitsPerBase": { "type": ["number", "null"], "minimum": 0.01 },
+        "unitLabel": { "type": ["string", "null"] },
+        "isSpecial": { "type": "boolean" },
+        "requiredMasterTaskIds": { "type": "array", "items": { "type": "string" } },
+        "requirementScope": { "type": ["string", "null"], "enum": ["daily", "weekly", null] },
         "availableFor": {
           "type": ["string", "array"],
           "items": { "type": "string" }
@@ -234,9 +258,37 @@
         "childId": { "type": "string" },
         "rewardId": { "type": "string" },
         "rewardTitle": { "type": "string" },
-        "pointsCost": { "type": "integer", "minimum": 1 },
+        "pointsCost": { "type": "integer", "minimum": 0 },
         "requestedAt": { "type": "string" },
+        "requestedDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "reservedFromClosedCycle": { "type": "boolean" },
         "status": { "type": "string", "enum": ["pending", "approved", "rejected"] }
+      }
+    },
+    "RewardCoupon": {
+      "type": "object",
+      "required": ["id", "familyId", "childId", "rewardTitle", "origin", "status", "issuedAt", "issuedDate"],
+      "properties": {
+        "id": { "type": "string" },
+        "familyId": { "type": "string" },
+        "childId": { "type": "string" },
+        "rewardId": { "type": ["string", "null"] },
+        "rewardTitle": { "type": "string" },
+        "iconSvg": { "type": "string" },
+        "origin": { "type": "string", "enum": ["redemption", "auto_liquidation", "parent_gift"] },
+        "pointsSpent": { "type": "integer", "minimum": 0 },
+        "proportionalAmount": { "type": ["string", "null"] },
+        "status": { "type": "string", "enum": ["active", "used", "revoked"] },
+        "issuedAt": { "type": "string", "format": "date-time" },
+        "issuedDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "issuedBy": { "type": "string" },
+        "lockedUntil": { "type": ["string", "null"] },
+        "usedAt": { "type": ["string", "null"] },
+        "usedBy": { "type": ["string", "null"] },
+        "revokedAt": { "type": ["string", "null"] },
+        "revokedBy": { "type": ["string", "null"] },
+        "revocationReason": { "type": ["string", "null"] },
+        "sourceRefId": { "type": ["string", "null"] }
       }
     },
     "Transaction": {
@@ -248,7 +300,7 @@
         "childId": { "type": "string" },
         "type": {
           "type": "string",
-          "enum": ["task_reward", "bonus", "penalty", "reward_redemption", "refund_reversal", "retroactive_adjustment", "points_expiration"]
+          "enum": ["task_reward", "bonus", "penalty", "reward_redemption", "points_reserved", "refund_reversal", "retroactive_adjustment", "points_expiration"]
         },
         "points": { "type": "integer" },
         "reason": { "type": "string" },
@@ -282,11 +334,15 @@
               "points": { "type": "integer", "minimum": 0 },
               "status": {
                 "type": "string",
-                "enum": ["approved", "missed", "uncompleted", "pending"]
+                "enum": ["approved", "missed", "uncompleted", "pending", "unreviewed", "incomplete_revoked"]
               },
               "completedAt": { "type": ["string", "null"] },
               "approvedBy": { "type": ["string", "null"] },
-              "isRetroactivelyModified": { "type": "boolean" }
+              "isRetroactivelyModified": { "type": "boolean" },
+              "revocationReason": { "type": ["string", "null"] },
+              "resolutionType": { "type": ["string", "null"], "enum": ["repair_task", "revoke_coupon", "deduct_points", "no_penalty", null] },
+              "resolvedAt": { "type": ["string", "null"] },
+              "resolvedBy": { "type": ["string", "null"] }
             }
           }
         },
@@ -326,7 +382,7 @@
             "properties": {
               "id": { "type": "string" },
               "rewardTitle": { "type": "string" },
-              "pointsCost": { "type": "integer", "minimum": 1 },
+              "pointsCost": { "type": "integer", "minimum": 0 },
               "redeemedAt": { "type": "string" },
               "isRefunded": { "type": "boolean" }
             }

@@ -103,6 +103,23 @@ Dado que Mateo tiene asignada una tarea diaria proveniente de la plantilla maest
 Cuando el padre aprueba dicha tarea
 Entonces la tarea conserva su propiedad "masterTaskId: mt-1"
 Y el total histórico "totalPointsEarned" de Mateo se incrementa con el valor de la tarea
-Y su nivel gamificado se recalcula automáticamente según la escala de experiencia.
+Y su nivel gamificado se recalcula automáticamente según el total histórico de tareas aprobadas.
+```
+
+### Escenario: Tarea obligatoria bloquea canjes hasta aprobación [REQ-TASK-013]
+```gherkin
+Dado que Mateo tiene 150 puntos ⭐ y tiene asignada la tarea obligatoria "Ordenar escritorio" en estado "pending"
+Cuando Mateo intenta solicitar el canje de un premio de 80 puntos en la tienda
+Entonces el sistema bloquea el canje indicando las tareas obligatorias pendientes
+Y una vez que el padre aprueba "Ordenar escritorio", Mateo puede solicitar el canje normalmente.
+```
+
+### Escenario: Aviso rápido de tareas olvidadas al día siguiente [REQ-TASK-014]
+```gherkin
+Dado que ayer Mateo marcó "Lavarse los dientes" (+10 ⭐) como realizada ("requested") y el padre no alcanzó a revisarla antes del cierre
+Cuando el sistema ejecuta el cierre diario ("executeDailyReset")
+Entonces la tarea queda archivada con estado "unreviewed" (distinto de "missed")
+Y al día siguiente aparece la tarjeta de "Aviso Rápido" en el Centro de Aprobaciones
+Y cuando el padre pulsa "Aprobar (+10)", los 10 puntos se acreditan inmediatamente al saldo de hoy.
 ```
 

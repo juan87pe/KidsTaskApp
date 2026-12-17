@@ -45,3 +45,10 @@
 
 ### [REQ-TASK-012] Preservación de Enlace a Tarea Maestra
 - **Universal:** Toda tarea agregada a la lista diaria de un niño proveniente de la biblioteca maestra o de una rutina deberá preservar su identificador `masterTaskId`, garantizando la trazabilidad bidireccional y la coherencia en las operaciones de desasignación o pausa temporal.
+
+### [REQ-TASK-013] Puntajes Libres y Tareas Obligatorias (`isMandatory`)
+- **Universal:** El sistema deberá permitir al padre asignar cualquier puntaje entero `>= 1` sin techo artificial (o `0` en tareas obligatorias/reparación) y marcar cualquier tarea como **Obligatoria** (`isMandatory = true`).
+- **MIENTRAS** un niño tenga al menos una tarea obligatoria pendiente de aprobación en la jornada activa, el sistema deberá bloquear la solicitud de canjes manuales en la tienda de premios indicando las tareas obligatorias pendientes.
+
+### [REQ-TASK-014] Aviso Rápido de Tareas Sin Revisar de Días Anteriores (`unreviewed`)
+- **CUANDO** el cierre de jornada archive tareas marcadas por el niño (`requested`) sin visto bueno parental, el sistema deberá conservarlas con estado `unreviewed` y presentar al día siguiente una tarjeta de **Aviso Rápido** en el Centro de Aprobaciones y Dashboard Parental con acciones 1-clic para aprobarlas (acreditando sus puntos al ciclo activo de hoy) o rechazarlas (`missed`).

@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { Calendar as CalendarIcon, CheckCircle2, XCircle, RefreshCw, RotateCcw, AlertTriangle, Users, Star, Gift, ShieldAlert, ChevronLeft, ChevronRight } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { RevokeTaskModal } from '../Common/RevokeTaskModal';
 
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -27,6 +28,7 @@ export const ParentCalendarAudit = () => {
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [viewYear, setViewYear] = useState(() => Number(initialDate.split('-')[0]) || 2026);
   const [viewMonth, setViewMonth] = useState(() => (Number(initialDate.split('-')[1]) || 8) - 1);
+  const [revokeModalTask, setRevokeModalTask] = useState(null);
 
   const handlePrevMonth = () => {
     if (viewMonth === 0) {
@@ -202,6 +204,15 @@ export const ParentCalendarAudit = () => {
 
           {dayData?.tasks?.map(task => {
             const isApproved = task.status === 'approved';
+            const isUnreviewed = task.status === 'unreviewed';
+            const isIncompleteRevoked = task.status === 'incomplete_revoked';
+
+            const resolutionLabels = {
+              repair_task: 'Tarea de reparación (0 pts)',
+              revoke_coupon: 'Cupón eliminado',
+              deduct_points: 'Puntos descontados',
+              no_penalty: 'Sin penalización'
+            };
 
             return (
               <div
@@ -209,6 +220,8 @@ export const ParentCalendarAudit = () => {
                 className={`p-3.5 rounded-squircle-sm border-2 flex items-center justify-between gap-3 ${
                   isApproved
                     ? 'bg-emerald-50/50 border-emerald-200'
+                    : isUnreviewed
+                    ? 'bg-orange-50/60 border-orange-300'
                     : 'bg-rose-50/50 border-rose-200'
                 }`}
               >
@@ -216,19 +229,32 @@ export const ParentCalendarAudit = () => {
                   {isApproved ? (
                     <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
                   ) : (
-                    <XCircle size={18} className="text-rose-500 shrink-0" />
+                    <XCircle size={18} className={isUnreviewed ? 'text-orange-500 shrink-0' : 'text-rose-500 shrink-0'} />
                   )}
                   <div>
                     <h5 className="font-bold text-sm text-[#1E3A5F]">
                       {task.title}
                     </h5>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                       <span className="font-bold text-amber-700">+{task.points} pts</span>
                       <span>•</span>
-                      <span>{isApproved ? `Aprobado por ${task.approvedBy || 'Papás'}` : 'No realizada'}</span>
+                      <span>
+                        {isApproved
+                          ? `Aprobado por ${task.approvedBy || 'Papás'}`
+                          : isUnreviewed
+                          ? `Marcada por el niño (${task.completedAt || 'sin hora'}) — Sin revisar`
+                          : isIncompleteRevoked
+                          ? 'Mal realizada / Incompleta'
+                          : 'No realizada'}
+                      </span>
                       {task.isRetroactivelyModified && (
                         <span className="text-purple-600 font-bold bg-purple-100 px-1.5 rounded">
                           Modificado
+                        </span>
+                      )}
+                      {isIncompleteRevoked && task.resolutionType && (
+                        <span className="text-rose-700 font-bold bg-rose-100 px-1.5 rounded">
+                          {resolutionLabels[task.resolutionType] || task.resolutionType}
                         </span>
                       )}
                     </div>
@@ -236,18 +262,25 @@ export const ParentCalendarAudit = () => {
                 </div>
 
                 {/* Retroactive Action Button */}
-                <button
-                  onClick={() => modifyPastTaskValidation(selectedDate, targetChild.id, task.id)}
-                  className={`px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition ${
-                    isApproved
-                      ? 'bg-white border-rose-300 text-rose-700 hover:bg-rose-50'
-                      : 'bg-emerald-500 border-emerald-600 text-white hover:bg-emerald-600'
-                  }`}
-                  title="Cambiar estado de aprobación y recalcular puntos"
-                >
-                  <RefreshCw size={13} />
-                  <span>{isApproved ? 'Modificar Validación / Desmarcar (-' + task.points + ')' : 'Validar como Realizada Ahora (+' + task.points + ')'}</span>
-                </button>
+                {isApproved ? (
+                  <button
+                    onClick={() => setRevokeModalTask(task)}
+                    className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition bg-white border-rose-300 text-rose-700 hover:bg-rose-50"
+                    title="Reportar como mal realizada o incompleta (4 opciones)"
+                  >
+                    <RefreshCw size={13} />
+                    <span>Modificar Validación / Desmarcar (-{task.points})</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => modifyPastTaskValidation(selectedDate, targetChild.id, task.id)}
+                    className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition bg-emerald-500 border-emerald-600 text-white hover:bg-emerald-600"
+                    title="Validar tarea como realizada y acreditar puntos hoy"
+                  >
+                    <RefreshCw size={13} />
+                    <span>Validar como Realizada Ahora (+{task.points})</span>
+                  </button>
+                )}
               </div>
             );
           })}
@@ -375,6 +408,16 @@ export const ParentCalendarAudit = () => {
         )}
 
       </GlassCard>
+
+      {/* Modal unificado de 4 opciones ante tarea mal realizada / incompleta */}
+      <RevokeTaskModal
+        isOpen={Boolean(revokeModalTask)}
+        onClose={() => setRevokeModalTask(null)}
+        scope="history"
+        dateStr={selectedDate}
+        childId={targetChild.id}
+        task={revokeModalTask}
+      />
 
     </div>
   );

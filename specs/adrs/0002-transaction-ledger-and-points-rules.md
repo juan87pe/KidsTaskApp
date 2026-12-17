@@ -1,7 +1,7 @@
 # ADR 0002: Ledger Inmutable de Puntos y Políticas de Gamificación
 
 > **Estado:** Aceptado  
-> **Fecha:** 2026-08-28 (Revisado y Actualizado: 2026-11-14)  
+> **Fecha:** 2026-08-28 (Revisado y Actualizado: 2026-12-16 — v2.2 Modelo Simplificado de Cupones y Premio Proporcional Obligatorio)  
 > **Decisores:** Equipo de Arquitectura KidsTaskApp  
 
 ---
@@ -31,8 +31,8 @@ Se adopta un **Modelo Híbrido: Ledger Contable Append-Only como Fuente de Verda
    - `id`: Identificador único generado mediante `crypto.randomUUID()` o clave determinista en eventos de cierre.
    - `familyId`: Identificador del hogar.
    - `childId`: Identificador del hijo afectado.
-   - `type`: `'task_reward' | 'bonus' | 'penalty' | 'reward_redemption' | 'refund_reversal' | 'retroactive_adjustment' | 'points_expiration'`.
-   - `points`: Cantidad entera con signo positivo o negativo.
+   - `type`: `'task_reward' | 'bonus' | 'penalty' | 'reward_redemption' | 'points_reserved' | 'refund_reversal' | 'retroactive_adjustment'`.
+   - `points`: Cantidad entera con signo positivo o negativo (escala 100% libre definida por el padre: `1, 3, 10, 30, 100...`).
    - `reason`: Descripción textual auditable del movimiento.
    - `date`: Fecha contable a la que corresponde la operación (`YYYY-MM-DD`).
    - `timestamp`: Marca de tiempo ISO exacta de emisión.
@@ -50,29 +50,25 @@ Se adopta un **Modelo Híbrido: Ledger Contable Append-Only como Fuente de Verda
    - Se registra una nueva transacción compensatoria de tipo `refund_reversal` con importe positivo (+puntos).
    - El atributo `isReversed: true` en el asiento original actúa exclusivamente como bandera de auditoría e idempotencia para la interfaz, impidiendo reembolsos dobles. La suma del ledger neutraliza matemáticamente el movimiento original mediante el contra-asiento compensatorio.
 
-4. **Cálculo de Nivel y Acumulado Histórico (`totalPointsEarned`):** El nivel gamificado del niño (`level`) se calcula a partir de `totalPointsEarned` conforme a los umbrales de escala definidos en [06-gamification-and-rules/spec.md](../features/06-gamification-and-rules/spec.md). Dicho total se incrementa con toda tarea aprobada (del día o retroactiva) y bonos instantáneos, sin verse reducido por canjes de premios ni por expiraciones de fin de ciclo. Para proteger la motivación infantil, una revocación retroactiva ajusta `totalPointsEarned`, pero **nunca degrada un nivel ya alcanzado** (`level` es monótono no decreciente).
+4. **Cálculo de Nivel Independiente de la Escala de Puntos (`completedTasksCount`):** Como el padre puede asignar puntajes totalmente libres (ej. `1–3 pts` vs `50–100 pts`), el nivel gamificado (`level`) se calcula a partir de la **cantidad histórica de tareas aprobadas** (`completedTasksCount`), manteniéndose monótono no decreciente (`level` nunca se degrada por canjes, cortes ni revocaciones). `totalPointsEarned` se conserva como métrica histórica informativa.
 
-5. **Modos de Acumulación Temporal:**
-   - `continuous` *(Por Defecto)*: Los puntos no caducan; persisten indefinidamente para metas a mediano y largo plazo.
-   - `daily_reset`: El saldo diario no gastado expira o se liquida al cierre de cada jornada.
-   - `weekly_reset`: Los puntos se acumulan durante la semana y expiran o se liquidan exclusivamente los domingos al cierre.
+5. **Modos de Acumulación Temporal y Prerequisito Proporcional Obligatorio:**
+   - `continuous` *(Por Defecto)*: Los puntos se acumulan indefinidamente sin requisito previo.
+   - `daily_reset`: El saldo libre no gastado se auto-canjea automáticamente al cierre diario (`23:59`) mediante un **Premio Proporcional obligatorio**.
+   - `weekly_reset`: Los puntos se acumulan de lunes a domingo; el saldo libre sobrante se auto-canjea al cierre del domingo (`23:59`) mediante el **Premio Proporcional obligatorio**.
+   - **Guarda Obligatoria de Activación:** El sistema impide activar `daily_reset` o `weekly_reset` si el hogar no ha configurado primero un **Premio Proporcional** (`X puntos = Y unidades`, ej. `20 pts = 20 min de Tablet/TV` o `10 pts = $1.00`).
+   - **Cambio de Política en Caliente (`continuous` → `daily_reset` / `weekly_reset`):** Al confirmar el cambio, todo saldo libre acumulado previo (`> 0`) se convierte inmediatamente en un **Cupón** del premio proporcional predefinido y el saldo de puntos arranca en `0`.
 
-6. **Auto-Liquidación o Expiración al Cierre de Ciclo:**
-   - Si la opción `autoLiquidation` está habilitada en la configuración del hogar, el saldo sobrante al cerrar el ciclo se convierte en una recompensa pactada: paga manual en efectivo (acuerdo familiar simbólico offline) o un premio comodín seleccionado del catálogo de recompensas de [04-rewards-and-locks/spec.md](../features/04-rewards-and-locks/spec.md). Dicha liquidación emite una transacción `reward_redemption` con el total del saldo en negativo, llevando la billetera a 0.
-   - Si `autoLiquidation` está deshabilitada, el saldo sobrante se reinicia a 0 registrando una transacción `points_expiration`, garantizando la trazabilidad continua del balance.
+6. **Eliminación de Expiración Destructiva, Cupones Persistentes (`coupons`) y Puntos Apartados (*Escrow*):**
+   - **Sin expiración a cero:** Desaparece `points_expiration`. Todo saldo libre sobrante (`> 0`) al cierre se transforma en un **Cupón proporcional** (tiempo redondeado a `Math.round` con mínimo `1 min`; dinero a 2 decimales).
+   - **Inmunidad de Cupones:** Todo canje autorizado (manual, auto-canje al cierre o regalo directo parental) emite un **Cupón** vinculado al catálogo `rewards`. Los cortes `daily_reset` y `weekly_reset` afectan **solo a los puntos**, nunca a los cupones. Solo el padre (PIN) puede otorgar, marcar como utilizado (`used`) o eliminar un cupón aún activo (`revoked`).
+   - **Puntos Apartados (*Escrow*) en Solicitudes Pendientes:** Al solicitar un premio, sus puntos quedan apartados (`availablePoints = currentPoints - reservedPoints`), evitando doble gasto e impidiendo que el cierre de medianoche los auto-canjee en otro premio. Si el padre rechaza un pedido de un ciclo ya cerrado, esos puntos apartados se convierten automáticamente en un cupón proporcional.
 
-7. **Cierre de Jornada Reactivo (`Lazy Catch-Up`) e Idempotencia:** Al tratarse de una arquitectura cliente local (PWA/React), el cierre de ciclo se ejecuta de forma reactiva (`executeDailyReset`) al iniciar o interactuar con la aplicación cuando la fecha del sistema supera la última fecha procesada. Para evitar duplicaciones ante aperturas concurrentes en múltiples dispositivos o pestañas:
-   - Se asigna un identificador determinista: `id: tx-reset-${childId}-${cycleClosingDate}`.
-   - Se aplica una verificación de idempotencia previa: si el identificador determinista ya existe en el ledger, la operación se omite.
+7. **Cierre de Jornada Reactivo (`Lazy Catch-Up`) e Idempotencia (Incluido Cierre Semanal Robusto):** Al tratarse de una arquitectura cliente local (PWA/React), el cierre se ejecuta de forma reactiva (`executeDailyReset`) cuando `todayStr > lastResetDate`. En `weekly_reset`, el cierre semanal se dispara siempre que el inicio de semana de `lastResetDate` sea anterior al de `todayStr` (garantizando la auto-liquidación incluso si la app no se abrió el domingo). Se usa identificador determinista `tx-reset-${childId}-${cycleClosingDate}` para idempotencia.
 
-8. **Regla de Revocación en Ciclos Cerrados:** Si una tarea validada por error en un ciclo pasado ya cerrado se revoca retroactivamente bajo políticas `daily_reset` o `weekly_reset`:
-   - Se deduce del acumulado histórico `totalPointsEarned` (sin degradar el `level` ya ganado).
-   - Se registra una transacción compensatoria `retroactive_adjustment` asociada a la fecha contable cerrada.
-   - El saldo operativo de la jornada activa actual (`currentPoints`) **no se altera** (aislamiento de ciclo cerrado), evitando saldos negativos o doble castigo sobre la jornada actual incluso si el ciclo pasado cerró por expiración o auto-liquidación.
+8. **Revocación Unificada de Tarea Mal Realizada o Incompleta (4 Opciones + Cero Saldo Negativo):** Ante una tarea aprobada descubierta como incompleta o mal realizada (mismo día, `continuous`, `daily_reset` o `weekly_reset`), el padre elige entre: (1) **Tarea de Reparación (`0 pts`, obligatoria, misma u otra)**, (2) **Eliminar un Cupón aún no utilizado**, (3) **Descontar puntos del ciclo actual** (estrictamente bloqueado con advertencia si `availablePoints < task.points` para impedir saldo negativo), o (4) **Solo registro histórico sin penalización**. En los 4 casos queda registro permanente de tarea mal realizada/incompleta.
 
-9. **Regla de Validación Retroactiva (Bono de Justicia — Opción B2):** Cuando un tutor valida una tarea que el niño sí realizó (o fue rechazada por error) en una fecha pasada:
-   - Si la fecha pertenece al ciclo activo (o bajo política `continuous`), los puntos se acreditan al saldo disponible y a `totalPointsEarned` con fecha de la tarea.
-   - Si la fecha pertenece a un ciclo anterior ya cerrado bajo `daily_reset` o `weekly_reset`, se actualiza el historial visual de la fecha cerrada (`calendarHistory[date]`) **y** se emite un asiento `retroactive_adjustment` acreditado al ciclo activo de hoy (`date: todayStr`, `reason: "Bono de justicia: tarea validada de <fecha>"`) para que `currentPoints` y `totalPointsEarned` reflejen la recompensa y el niño no pierda sus puntos por un olvido del adulto.
+9. **Validación Retroactiva y Aviso Rápido de Tareas Sin Revisar (`unreviewed`):** Las tareas que el niño marcó como hechas (`requested`) y quedaron sin visto bueno al cierre se archivan con estado `unreviewed` (distinto de `missed`) y aparecen en un **Aviso Rápido** al día siguiente para aprobación 1-clic (acreditando al ciclo activo de hoy — **Bono de Justicia**) o rechazo. El padre también puede compensar errores otorgando un **Bono de puntos** o entregando un **Cupón directo** del catálogo.
 
 10. **Delegación del Ciclo de Vida de Tareas y Calendario:** El ciclo de vida de asignaciones diarias (`todayAssignments`), transiciones a `'missed'` y la estructura del historial visual se delegan al módulo de auditoría gobernado por [ADR 0003](0003-retroactive-calendar-audit-and-correction.md) y [state-and-events.contract.md](../contracts/state-and-events.contract.md).
 

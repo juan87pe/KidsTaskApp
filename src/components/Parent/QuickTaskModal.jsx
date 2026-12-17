@@ -7,6 +7,7 @@ export const QuickTaskModal = ({ isOpen, onClose, childId }) => {
   const { addQuickTaskToChildDay, data } = useApp();
   const [title, setTitle] = useState('');
   const [points, setPoints] = useState(20);
+  const [isMandatory, setIsMandatory] = useState(false);
   const [iconSvg, setIconSvg] = useState('⭐');
   const [note, setNote] = useState('');
 
@@ -20,7 +21,8 @@ export const QuickTaskModal = ({ isOpen, onClose, childId }) => {
 
     addQuickTaskToChildDay(childId, {
       title: title.trim(),
-      points: Number(points),
+      points: Math.max(isMandatory ? 0 : 1, Number(points) || 0),
+      isMandatory,
       approvalMode: 'kid_request',
       iconSvg,
       note: note.trim()
@@ -58,7 +60,8 @@ export const QuickTaskModal = ({ isOpen, onClose, childId }) => {
             </label>
             <input
               type="number"
-              min={1}
+              min={isMandatory ? 0 : 1}
+              step={1}
               value={points}
               onChange={(e) => setPoints(e.target.value)}
               className="w-full p-2.5 rounded-squircle-sm bg-white border-2 border-slate-200 text-sm font-bold text-amber-800 focus:outline-none"
@@ -76,6 +79,19 @@ export const QuickTaskModal = ({ isOpen, onClose, childId }) => {
               className="w-full p-2.5 text-center text-xl rounded-squircle-sm bg-white border-2 border-slate-200 focus:outline-none"
             />
           </div>
+        </div>
+
+        <div className="p-2.5 rounded-squircle-sm border-2 border-amber-200 bg-amber-50/50 flex items-center justify-between">
+          <span className="text-xs font-extrabold text-[#1E3A5F]">
+            📌 Marcar como Tarea Obligatoria (bloquea canjes hasta aprobar)
+          </span>
+          <input
+            type="checkbox"
+            aria-label="Tarea rápida obligatoria"
+            checked={isMandatory}
+            onChange={(e) => setIsMandatory(e.target.checked)}
+            className="w-5 h-5 accent-amber-500 cursor-pointer"
+          />
         </div>
 
         <div>

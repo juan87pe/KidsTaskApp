@@ -43,3 +43,28 @@ Cuando el padre pulsa el botón "[ 🔓 Desbloquear ]" en la gestión de premios
 Entonces el candado se retira inmediatamente
 Y el premio vuelve a estar habilitado para canje en la tienda del niño.
 ```
+
+### Escenario: Cupones persistentes inmunes al corte y control exclusivo parental [REQ-REW-002] [REQ-REW-009]
+```gherkin
+Dado que el padre crea un premio de puntaje libre (ej. 3 puntos) y otorga o autoriza un cupón a Mateo
+Cuando ocurre un cierre diario o semanal
+Entonces el cupón permanece activo sin caducar
+Y el rol niño solo puede consultarlo en modo lectura mientras que el padre puede marcarlo como utilizado o eliminarlo si sigue activo.
+```
+
+### Escenario: Puntos apartados (Escrow) impiden doble gasto y sobreviven al cierre diario [REQ-REW-006] [REQ-REW-007]
+```gherkin
+Dado que el hogar opera bajo "daily_reset" con premio proporcional de Tablet/TV y Mateo tiene 20 puntos
+Cuando Mateo solicita canjear "Helado de fresa" (20 pts)
+Entonces esos 20 puntos quedan apartados impidiendo solicitar otro premio con el mismo saldo
+Y si llega la medianoche sin respuesta parental, los 20 puntos apartados NO se convierten en Tablet/TV
+Y cuando el padre autoriza al día siguiente se entrega el cupón de "Helado de fresa" (o si rechaza, se convierten automáticamente en cupón proporcional).
+```
+
+### Escenario: Premio Especial ligado a tareas determinadas (0 o más puntos, diario o semanal) [REQ-REW-002] [REQ-REW-006]
+```gherkin
+Dado que el padre configura un premio especial "Jugar PlayStation" (0 pts) requiriendo "Deberes escolares" en el día
+Cuando Mateo aún no completa "Deberes escolares"
+Entonces el botón de canje permanece bloqueado mostrando la tarea requerida pendiente
+Y una vez aprobada "Deberes escolares", Mateo puede canjear el premio especial aunque cueste 0 puntos.
+```

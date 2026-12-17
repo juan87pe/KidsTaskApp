@@ -8,6 +8,7 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock }) => {
   const {
     data,
     activeTutor,
+    getUnreviewedPastTasks,
     setActiveParentTab,
     setActiveChildControlId,
     logoutToProfileSelect
@@ -15,7 +16,8 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock }) => {
 
   const pendingTasks = data.todayAssignments.filter(a => a.status === 'requested');
   const pendingRedemptions = data.pendingRedemptions || [];
-  const totalPending = pendingTasks.length + pendingRedemptions.length;
+  const unreviewedPastTasks = getUnreviewedPastTasks();
+  const totalPending = pendingTasks.length + pendingRedemptions.length + unreviewedPastTasks.length;
 
   const lockedRewards = data.rewards.filter(r => r.isLocked);
 
@@ -71,7 +73,8 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock }) => {
                   {totalPending} Aprobaciones Pendientes
                 </h3>
                 <p className="text-xs text-amber-100">
-                  {pendingTasks.length} tareas por validar • {pendingRedemptions.length} canjes de premios
+                  {pendingTasks.length} tareas hoy • {pendingRedemptions.length} canjes
+                  {unreviewedPastTasks.length > 0 ? ` • ${unreviewedPastTasks.length} sin revisar de ayer` : ''}
                 </p>
               </div>
             </div>

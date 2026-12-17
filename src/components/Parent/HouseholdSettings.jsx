@@ -20,6 +20,7 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
   const [biometricStatus, setBiometricStatus] = useState('');
   const [isAutoLiqModalOpen, setIsAutoLiqModalOpen] = useState(false);
   const [pendingRule, setPendingRule] = useState('daily_reset');
+  const [ruleError, setRuleError] = useState('');
 
   const handleSavePin = async (e) => {
     e.preventDefault();
@@ -55,11 +56,16 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
     }
   };
 
-  const handleSaveAutoLiquidation = (autoLiqConfig) => {
-    updateFamilySettings({
+  const handleSaveAutoLiquidation = async (autoLiqConfig) => {
+    setRuleError('');
+    const res = await updateFamilySettings({
       pointsRule: pendingRule,
       autoLiquidation: autoLiqConfig
     });
+    if (res && !res.ok && res.error) {
+      setRuleError(res.error);
+      return;
+    }
     setIsAutoLiqModalOpen(false);
   };
 
@@ -205,12 +211,12 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
             {
               id: 'daily_reset',
               title: '🔄 Modo Canje Diario Obligatorio',
-              desc: 'Los puntos se reinician a 0 cada noche a las 23:59.'
+              desc: 'Los puntos sobrantes a las 23:59 se convierten en un cupón proporcional (requiere definir premio proporcional).'
             },
             {
               id: 'weekly_reset',
               title: '📅 Modo Reinicio Semanal',
-              desc: 'Se reinician los domingos a medianoche para empezar cada lunes desde cero.'
+              desc: 'Los domingos a las 23:59 los puntos sobrantes se convierten en un cupón proporcional (los cupones no caducan).'
             }
           ].map(opt => {
             const isSelected = data.family.pointsRule === opt.id || (opt.id === 'continuous' && data.family.pointsRule === 'cumulative');
@@ -237,7 +243,13 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
           })}
         </div>
 
-        {/* Indicador de Auto-Liquidación activa */}
+        {ruleError && (
+          <div role="alert" className="mt-3 p-2.5 rounded-squircle-sm bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold">
+            {ruleError}
+          </div>
+        )}
+
+        {/* Indicador de Auto-Liquidación Proporcional activa */}
         {data.family.autoLiquidation?.enabled && (
           <div className="mt-3 p-3 rounded-squircle-sm bg-purple-50 border border-purple-200 flex items-center justify-between">
             <div className="text-xs">
@@ -245,7 +257,7 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
               <span className="text-purple-700 font-semibold">
                 {data.family.autoLiquidation.rewardType === 'money_allowance'
                   ? `Dinero / Paga (${data.family.autoLiquidation.conversionRate} ${data.family.autoLiquidation.currencySymbol || '$'} por punto)`
-                  : `Premio: ${data.family.autoLiquidation.customRewardTitle || 'Premio del catálogo'}`}
+                  : `${data.family.autoLiquidation.rewardTitle || 'Premio proporcional'} (${data.family.autoLiquidation.pointsPerUnitBase || 20} pts = ${data.family.autoLiquidation.unitsPerBase || 20} ${data.family.autoLiquidation.unitLabel || 'min'})`}
               </span>
             </div>
             <button
@@ -262,12 +274,13 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
         )}
       </GlassCard>
 
-      {/* Modal Asistente de Auto-Liquidación */}
+      {/* Modal Asistente de Premio Proporcional Obligatorio */}
       <AutoLiquidationModal
         isOpen={isAutoLiqModalOpen}
         onClose={() => setIsAutoLiqModalOpen(false)}
         initialConfig={data.family?.autoLiquidation}
         targetRule={pendingRule}
+        currentRule={data.family?.pointsRule || 'continuous'}
         onSave={handleSaveAutoLiquidation}
         rewards={data.rewards || []}
       />

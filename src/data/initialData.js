@@ -6,8 +6,13 @@ export const INITIAL_DATA = {
     pointsRule: 'continuous', // 'continuous' (cumulative) | 'daily_reset' | 'weekly_reset'
     autoLiquidation: {
       enabled: false,
-      rewardType: 'money_allowance',
-      conversionRate: 0.10,
+      rewardId: 'rew-prop-tv',
+      rewardType: 'time_minutes',
+      rewardTitle: 'Tablet o TV',
+      pointsPerUnitBase: 20,
+      unitsPerBase: 20,
+      unitLabel: 'min',
+      conversionRate: 1,
       currencySymbol: '$',
       customRewardTitle: '',
       customRewardId: null
@@ -26,6 +31,7 @@ export const INITIAL_DATA = {
       level: 'Nivel 3 • Aventurero',
       currentPoints: 150,
       totalPointsEarned: 250,
+      baseCompletedTasks: 15,
       colorTheme: '#F59E0B',
       bgColor: '#FEF3C7',
       borderColor: '#FDE68A'
@@ -37,6 +43,7 @@ export const INITIAL_DATA = {
       level: 'Nivel 2 • Explorador',
       currentPoints: 90,
       totalPointsEarned: 100,
+      baseCompletedTasks: 6,
       colorTheme: '#EC4899',
       bgColor: '#FCE7F3',
       borderColor: '#FBCFE8'
@@ -306,9 +313,23 @@ export const INITIAL_DATA = {
       iconSvg: '🎁',
       isLocked: false,
       availableFor: 'all'
+    },
+    {
+      id: 'rew-prop-tv',
+      title: 'Minutos de Tablet o TV',
+      pointsCost: 20,
+      iconSvg: '📺',
+      isLocked: false,
+      isProportional: true,
+      proportionalType: 'time_minutes',
+      pointsPerUnitBase: 20,
+      unitsPerBase: 20,
+      unitLabel: 'min',
+      availableFor: 'all'
     }
   ],
   pendingRedemptions: [],
+  coupons: [],
   calendarHistory: {
     '2026-08-25': {
       'child-mateo': {

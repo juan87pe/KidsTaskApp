@@ -1,21 +1,25 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
-import { CheckCircle2, XCircle, Clock, Gift, Star, CheckCheck, Sparkles } from 'lucide-react';
+import { CheckCircle2, XCircle, Clock, Gift, CheckCheck, BellRing } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 
 export const ApprovalsHub = () => {
   const {
     data,
+    getUnreviewedPastTasks,
     approveTask,
     rejectTask,
     approveAllPendingTasks,
+    approveUnreviewedPastTask,
+    rejectUnreviewedPastTask,
     authorizeRedemption,
     denyRedemption
   } = useApp();
 
   const pendingTasks = data.todayAssignments.filter(a => a.status === 'requested');
   const pendingRedemptions = data.pendingRedemptions || [];
+  const unreviewedPastTasks = getUnreviewedPastTasks();
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto pb-24 select-none">
@@ -27,7 +31,7 @@ export const ApprovalsHub = () => {
             <span>📬 Centro de Aprobaciones</span>
           </h2>
           <p className="text-xs font-semibold text-slate-500">
-            Valida en 1-clic las tareas hechas y canjes de premios solicitados
+            Valida en 1-clic tareas de hoy, avisos pendientes de ayer y canjes de premios
           </p>
         </div>
 
@@ -43,7 +47,74 @@ export const ApprovalsHub = () => {
         )}
       </div>
 
-      {/* Bloque 1: Validación de Tareas */}
+      {/* Bloque 0: Aviso Rápido de Tareas de Ayer sin Revisar (REQ-TASK-014) */}
+      {unreviewedPastTasks.length > 0 && (
+        <div className="space-y-3">
+          <div className="p-3.5 rounded-squircle-md bg-orange-50 border-2 border-orange-300 text-orange-950">
+            <div className="flex items-center gap-2 font-extrabold text-sm">
+              <BellRing size={16} className="text-orange-600 shrink-0" />
+              <span>
+                Aviso Rápido: Quedaron {unreviewedPastTasks.length} tarea(s) de días anteriores sin revisar
+              </span>
+            </div>
+            <p className="text-xs text-orange-800 mt-0.5">
+              Tus hijos las marcaron como hechas antes del cierre. Aprueba en 1-clic para acreditar los puntos hoy o recházalas sin buscar en el calendario.
+            </p>
+          </div>
+
+          <div className="space-y-2.5">
+            {unreviewedPastTasks.map(({ dateStr, childId, task }) => {
+              const child = data.children.find(c => c.id === childId);
+              return (
+                <GlassCard
+                  key={`${dateStr}-${childId}-${task.id}`}
+                  className="p-4 border-2 border-orange-300 bg-orange-50/40 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-11 h-11 rounded-full flex items-center justify-center text-2xl border-2 bg-white shadow-sm"
+                      style={{ borderColor: child?.colorTheme }}
+                    >
+                      {child?.avatar}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-extrabold text-[#1E3A5F]">{child?.name}</span>
+                        <span className="text-[10px] font-bold bg-orange-200 text-orange-900 px-2 py-0.5 rounded-full">
+                          Del {dateStr} {task.completedAt ? `(${task.completedAt})` : ''}
+                        </span>
+                      </div>
+                      <h4 className="font-bold text-sm text-[#1E3A5F] mt-0.5">{task.title}</h4>
+                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full mt-1">
+                        ⭐ +{task.points} pts hoy
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => approveUnreviewedPastTask(dateStr, childId, task.id)}
+                      className="px-3.5 py-2 rounded-squircle-sm bg-emerald-500 text-white font-bold text-xs shadow-chunky-green hover:bg-emerald-600 transition flex items-center gap-1"
+                    >
+                      <CheckCircle2 size={15} />
+                      <span>Aprobar (+{task.points})</span>
+                    </button>
+                    <button
+                      onClick={() => rejectUnreviewedPastTask(dateStr, childId, task.id)}
+                      className="p-2 rounded-squircle-sm bg-rose-100 text-rose-700 hover:bg-rose-200 transition"
+                      title="Rechazar tarea pasada"
+                    >
+                      <XCircle size={18} />
+                    </button>
+                  </div>
+                </GlassCard>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Bloque 1: Validación de Tareas de Hoy */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <h3 className="text-base font-extrabold text-[#1E3A5F] flex items-center gap-2">
@@ -85,9 +156,16 @@ export const ApprovalsHub = () => {
                       <h4 className="font-bold text-sm text-[#1E3A5F] mt-0.5">
                         {task.title}
                       </h4>
-                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full mt-1">
-                        ⭐ +{task.points} pts
-                      </span>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+                          ⭐ +{task.points} pts
+                        </span>
+                        {task.isRepairTask && (
+                          <span className="text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
+                            🛠️ Reparación
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -132,7 +210,8 @@ export const ApprovalsHub = () => {
           <div className="space-y-2.5">
             {pendingRedemptions.map(red => {
               const child = data.children.find(c => c.id === red.childId);
-              const hasBalance = (child?.currentPoints || 0) >= red.pointsCost;
+              const isReservedFromPrevCycle = Boolean(red.reservedFromClosedCycle);
+              const hasBalance = isReservedFromPrevCycle || (child?.currentPoints || 0) >= (red.pointsCost || 0);
 
               return (
                 <GlassCard
@@ -151,6 +230,11 @@ export const ApprovalsHub = () => {
                         <span className="text-[10px] text-slate-400">
                           {red.requestedAt}
                         </span>
+                        {isReservedFromPrevCycle && (
+                          <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                            🔒 Apartado del {red.requestedDate}
+                          </span>
+                        )}
                       </div>
                       <h4 className="font-bold text-sm text-[#1E3A5F] mt-0.5">
                         {red.rewardTitle}
@@ -160,7 +244,9 @@ export const ApprovalsHub = () => {
                           ⭐ -{red.pointsCost} pts
                         </span>
                         <span className="text-[11px] font-semibold text-slate-500">
-                          Saldo niño: {child?.currentPoints} pts
+                          {isReservedFromPrevCycle
+                            ? 'Puntos reservados antes del cierre (entrega cupón)'
+                            : `Saldo niño: ${child?.currentPoints} pts (entrega cupón)`}
                         </span>
                       </div>
                     </div>
@@ -183,7 +269,7 @@ export const ApprovalsHub = () => {
                     <button
                       onClick={() => denyRedemption(red.id)}
                       className="p-2 rounded-squircle-sm bg-slate-200 text-slate-600 hover:bg-slate-300 transition"
-                      title="Posponer / Denegar"
+                      title={isReservedFromPrevCycle ? 'Rechazar (convertirá puntos apartados a cupón proporcional)' : 'Posponer / Denegar'}
                     >
                       <XCircle size={18} />
                     </button>

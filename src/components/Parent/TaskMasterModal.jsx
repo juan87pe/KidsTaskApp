@@ -6,7 +6,8 @@ import { useApp } from '../../context/AppContext';
 export const TaskMasterModal = ({ isOpen, onClose, initialTask = null }) => {
   const { saveMasterTask } = useApp();
   const [title, setTitle] = useState(initialTask?.title || '');
-  const [defaultPoints, setDefaultPoints] = useState(initialTask?.defaultPoints || 20);
+  const [defaultPoints, setDefaultPoints] = useState(initialTask?.defaultPoints ?? 20);
+  const [isMandatory, setIsMandatory] = useState(Boolean(initialTask?.isMandatory));
   const [defaultApprovalMode, setDefaultApprovalMode] = useState(initialTask?.defaultApprovalMode || 'kid_request');
   const [iconSvg, setIconSvg] = useState(initialTask?.iconSvg || '🎯');
   const [category, setCategory] = useState(initialTask?.category || 'Hogar');
@@ -23,7 +24,8 @@ export const TaskMasterModal = ({ isOpen, onClose, initialTask = null }) => {
     saveMasterTask({
       id: initialTask?.id,
       title: title.trim(),
-      defaultPoints: Number(defaultPoints),
+      defaultPoints: Math.max(isMandatory ? 0 : 1, Number(defaultPoints) || 0),
+      isMandatory,
       defaultApprovalMode,
       iconSvg,
       category,
@@ -81,12 +83,12 @@ export const TaskMasterModal = ({ isOpen, onClose, initialTask = null }) => {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
-              Puntos Base:
+              Puntos Base (Libre):
             </label>
             <input
               type="number"
-              min={1}
-              max={200}
+              min={isMandatory ? 0 : 1}
+              step={1}
               value={defaultPoints}
               onChange={(e) => setDefaultPoints(e.target.value)}
               className="w-full p-2.5 rounded-squircle-sm bg-white border-2 border-slate-200 text-sm font-bold text-amber-800 focus:border-amber-400 focus:outline-none"
@@ -109,6 +111,25 @@ export const TaskMasterModal = ({ isOpen, onClose, initialTask = null }) => {
               <option value="Responsabilidad">Responsabilidad</option>
             </select>
           </div>
+        </div>
+
+        {/* Mandatory Toggle (REQ-TASK-013) */}
+        <div className="p-3 rounded-squircle-sm border-2 border-amber-200 bg-amber-50/50 flex items-center justify-between">
+          <div>
+            <label className="text-xs font-extrabold text-[#1E3A5F] block">
+              🔒 Marcar como Tarea Obligatoria
+            </label>
+            <p className="text-[11px] text-slate-500">
+              Si está pendiente, el niño no podrá canjear premios hasta completarla (permite 0 o más puntos)
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            aria-label="Marcar como tarea obligatoria"
+            checked={isMandatory}
+            onChange={(e) => setIsMandatory(e.target.checked)}
+            className="w-5 h-5 accent-amber-500 cursor-pointer"
+          />
         </div>
 
         {/* Approval Mode */}

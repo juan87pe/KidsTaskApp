@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { ArrowUp, ArrowDown, Trash2, CheckCircle2, Clock, Plus, BookOpen, Zap, Calendar, Sparkles, ChevronDown, ChevronUp, GripVertical, Edit2, Check, X } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { RevokeTaskModal } from '../Common/RevokeTaskModal';
 
 export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, onOpenAssignMaster }) => {
   const {
@@ -24,12 +25,15 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
   const [editTitle, setEditTitle] = useState('');
   const [editPoints, setEditPoints] = useState('');
   const [editNote, setEditNote] = useState('');
+  const [editMandatory, setEditMandatory] = useState(false);
+  const [revokeModalTask, setRevokeModalTask] = useState(null);
 
   const startEdit = (task) => {
     setEditingTaskId(task.id);
     setEditTitle(task.title);
     setEditPoints(String(task.points));
     setEditNote(task.note || '');
+    setEditMandatory(Boolean(task.isMandatory));
   };
 
   const handleSaveEdit = (taskId) => {
@@ -37,7 +41,8 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
     editDailyTask(taskId, {
       title: editTitle.trim(),
       points: Number(editPoints) || 0,
-      note: editNote
+      note: editNote,
+      isMandatory: editMandatory
     });
     setEditingTaskId(null);
   };
@@ -281,16 +286,39 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                               <X size={13} />
                             </button>
                           </div>
+                          <label className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900 cursor-pointer pt-0.5">
+                            <input
+                              type="checkbox"
+                              checked={editMandatory}
+                              onChange={(e) => setEditMandatory(e.target.checked)}
+                              className="accent-amber-500"
+                            />
+                            <span>📌 Tarea Obligatoria (bloquea canjes hasta aprobar)</span>
+                          </label>
                         </div>
                       ) : (
                         <>
                           <h4 className={`font-bold text-base ${isApproved ? 'text-slate-500 line-through' : 'text-[#1E3A5F]'}`}>
                             {task.title}
                           </h4>
-                          <div className="flex items-center gap-2 mt-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                             <span className="font-extrabold text-xs text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
                               ⭐ +{task.points} pts
                             </span>
+                            {task.isRepairTask ? (
+                              <span className="text-[10px] font-extrabold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full">
+                                🛠️ Reparación
+                              </span>
+                            ) : task.isMandatory ? (
+                              <span className="text-[10px] font-extrabold text-amber-900 bg-amber-200/80 px-2 py-0.5 rounded-full">
+                                📌 Obligatoria
+                              </span>
+                            ) : null}
+                            {task.status === 'incomplete_revoked' && (
+                              <span className="text-[10px] font-extrabold text-rose-800 bg-rose-100 px-2 py-0.5 rounded-full">
+                                ⚠️ Mal realizada / Incompleta
+                              </span>
+                            )}
                             <span className="text-[11px] text-slate-400 font-semibold">
                               {task.approvalMode === 'kid_request' ? 'Pedir visto bueno' : 'Solo padres'}
                             </span>
@@ -309,20 +337,28 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                     </div>
                   </div>
 
-                  {/* Actions (Direct Check / Edit / Delete) */}
+                  {/* Actions (Direct Check / Revoke 4-Options / Edit / Delete) */}
                   <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => toggleTaskDirectly(task.id)}
-                      className={`px-3 py-1.5 rounded-squircle-sm text-xs font-bold border-2 transition ${
-                        isApproved
-                          ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm'
-                          : isRequested
-                          ? 'bg-amber-400 text-amber-900 border-amber-500 shadow-sm animate-pulse'
-                          : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-400'
-                      }`}
-                    >
-                      {isApproved ? 'Aprobada ✔️' : isRequested ? 'Validar ⏳' : 'Marcar'}
-                    </button>
+                    {isApproved ? (
+                      <button
+                        onClick={() => setRevokeModalTask(task)}
+                        className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border-2 bg-emerald-500 text-white border-emerald-600 shadow-sm hover:bg-amber-600 hover:border-amber-700 transition"
+                        title="Reportar como mal realizada o incompleta"
+                      >
+                        Aprobada ✔️
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => toggleTaskDirectly(task.id)}
+                        className={`px-3 py-1.5 rounded-squircle-sm text-xs font-bold border-2 transition ${
+                          isRequested
+                            ? 'bg-amber-400 text-amber-900 border-amber-500 shadow-sm animate-pulse'
+                            : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-400'
+                        }`}
+                      >
+                        {isRequested ? 'Validar ⏳' : 'Marcar'}
+                      </button>
+                    )}
 
                     <button
                       onClick={() => startEdit(task)}
@@ -355,6 +391,16 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
           })
         )}
       </div>
+
+      {/* Modal unificado de 4 opciones ante tarea aprobada mal realizada/incompleta */}
+      <RevokeTaskModal
+        isOpen={Boolean(revokeModalTask)}
+        onClose={() => setRevokeModalTask(null)}
+        scope="today"
+        dateStr={revokeModalTask?.date}
+        childId={activeChildControlId}
+        task={revokeModalTask}
+      />
 
     </div>
   );

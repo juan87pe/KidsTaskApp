@@ -23,11 +23,13 @@
   2. Emitir una transacción contable `retroactive_adjustment` por `+points` acreditando el saldo activo de hoy (`currentPoints`) —incluso si el ciclo de esa fecha ya cerró bajo `daily_reset` o `weekly_reset`— y sumando a `totalPointsEarned` con recálculo de `level`.
   3. Recalcular `calendarHistory[date].netPoints` y el color del mapa de calor de esa fecha.
 
-### [REQ-CAL-004] Revocación de Aprobaciones Erróneas Pasadas (Aislamiento de Ciclo Cerrado)
-- **CUANDO** un padre pulse `"Modificar Validación / Desmarcar"` sobre una tarea previamente aprobada, el sistema deberá:
-  1. Cambiar el estado de la tarea histórica a `missed` (o `uncompleted`), marcar `isRetroactivelyModified = true` y actualizar `calendarHistory[date].netPoints` y el color del mapa de calor.
-  2. Registrar una transacción `retroactive_adjustment` por `-points` asociada a `date` y ajustar `totalPointsEarned` **sin degradar** el `level` ya obtenido.
-  3. **SI** el hogar opera bajo `daily_reset` o `weekly_reset` y `date` pertenece a un ciclo ya cerrado (`isClosed === true` o fuera de la ventana activa), el saldo operativo de hoy (`currentPoints`) **no se modificará** (incluso si el ciclo cerró por expiración o auto-liquidación). **SI** el ciclo está abierto o el hogar opera en modo `continuous`, se deducirá del saldo con piso mínimo en `0`.
+### [REQ-CAL-004] Revocación Unificada de Tarea Mal Realizada o Incompleta (4 Opciones + Cero Saldo Negativo)
+- **CUANDO** un padre reporte como mal realizada o incompleta una tarea previamente aprobada (del día actual o de una fecha pasada, bajo cualquier política de corte), el sistema deberá ofrecer 4 opciones exclusivas:
+  1. **Tarea de Reparación (`0 pts`, obligatoria):** el padre elige si asignar la misma tarea u otra diferente; bloquea canjes manuales hasta su aprobación.
+  2. **Eliminar un Cupón aún no utilizado:** permite seleccionar y anular un cupón `active` del niño.
+  3. **Descontar puntos del ciclo actual:** solo si `availablePoints >= task.points`; si el descuento produjera saldo negativo, el sistema deberá impedirlo y mostrar una advertencia clara al padre.
+  4. **Solo registro histórico (sin penalización):** actualiza únicamente el registro sin tocar puntos ni cupones.
+- **Universal:** En los 4 casos deberá quedar registrado permanentemente en el historial que la tarea estuvo mal realizada/incompleta (`status = 'incomplete_revoked'`), junto con la resolución elegida, fecha/hora y tutor responsable.
 
 ### [REQ-CAL-005] Anulación y Reembolso Idempotente de Canjes Pasados
 - **CUANDO** un padre pulse `"Anular y Reembolsar Canje"` sobre un premio canjeado en una fecha pasada o actual (disponible únicamente si `isRefunded === false`), el sistema deberá:

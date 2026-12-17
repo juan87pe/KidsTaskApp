@@ -2,7 +2,15 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import confetti from 'canvas-confetti';
 import { INITIAL_DATA } from '../data/initialData';
 import { generateSalt, hashPin, verifyPinHash } from '../utils/pinCrypto';
-import { calculateLevelFromPoints, projectChildFromLedger } from '../utils/ledger';
+import {
+  calculateLevelFromTasks,
+  calculateLevelFromPoints,
+  projectChildFromLedger,
+  getActiveCycleStartDate,
+  hasCrossedWeeklyCycle,
+  isValidProportionalConfig,
+  computeProportionalReward
+} from '../utils/ledger';
 
 const AppContext = createContext();
 
@@ -47,6 +55,7 @@ export const AppProvider = ({ children }) => {
         const transactions = parsed.transactions || [];
         return {
           ...parsed,
+          coupons: parsed.coupons || [],
           children: (parsed.children || []).map(c =>
             projectChildFromLedger(c, transactions, pointsRule, todayStr)
           )
@@ -59,6 +68,7 @@ export const AppProvider = ({ children }) => {
     const pointsRule = INITIAL_DATA.family?.pointsRule || 'continuous';
     return {
       ...INITIAL_DATA,
+      coupons: INITIAL_DATA.coupons || [],
       lastResetDate: INITIAL_DATA.lastResetDate || todayStr,
       children: INITIAL_DATA.children.map(c =>
         projectChildFromLedger(c, INITIAL_DATA.transactions, pointsRule, todayStr)
@@ -298,9 +308,102 @@ export const AppProvider = ({ children }) => {
   };
 
   // ----------------------------------------------------
-  // HELPERS FOR POINTS, LEVELS & TEMPORAL SCHEDULING
+  // HELPERS FOR POINTS, RESERVED BALANCE, MANDATORY TASKS, SPECIAL REWARDS & LEVELS
   // ----------------------------------------------------
-  const calculateLevel = (totalPoints) => calculateLevelFromPoints(totalPoints);
+  const calculateLevel = (completedTasksOrPoints) => calculateLevelFromTasks(completedTasksOrPoints);
+
+  const getReservedPointsForChild = useCallback((childId, stateRef = data) => {
+    return (stateRef.pendingRedemptions || [])
+      .filter(r => r.childId === childId && r.status === 'pending' && !r.reservedFromClosedCycle)
+      .reduce((sum, r) => sum + (Number(r.pointsCost) || 0), 0);
+  }, [data]);
+
+  const getAvailablePointsForChild = useCallback((childId, stateRef = data) => {
+    const child = (stateRef.children || []).find(c => c.id === childId);
+    if (!child) return 0;
+    const reserved = getReservedPointsForChild(childId, stateRef);
+    return Math.max(0, (child.currentPoints || 0) - reserved);
+  }, [data, getReservedPointsForChild]);
+
+  const getPendingMandatoryTasks = useCallback((childId, stateRef = data) => {
+    return (stateRef.todayAssignments || []).filter(
+      a => a.childId === childId && a.isMandatory && a.status !== 'approved'
+    );
+  }, [data]);
+
+  const getSpecialRewardEligibility = useCallback((reward, childId, stateRef = data) => {
+    const scope = reward?.requirementScope || 'daily';
+    if (!reward?.isSpecial || !Array.isArray(reward.requiredMasterTaskIds) || reward.requiredMasterTaskIds.length === 0) {
+      return { eligible: true, missingTasks: [], requiredTasksStatus: [], scope };
+    }
+
+    const todayStr = getTodayStr();
+    const weekStart = getActiveCycleStartDate(todayStr, 'weekly_reset');
+    const masterMap = new Map((stateRef.masterTasks || []).map(mt => [mt.id, mt]));
+
+    // Collect approved tasks in scope
+    const approvedInScope = [];
+    (stateRef.todayAssignments || []).forEach(a => {
+      if (a.childId === childId && a.status === 'approved') {
+        approvedInScope.push(a);
+      }
+    });
+
+    if (scope === 'weekly') {
+      Object.entries(stateRef.calendarHistory || {}).forEach(([dateKey, byChild]) => {
+        if (dateKey >= weekStart && dateKey <= todayStr) {
+          const entry = byChild?.[childId];
+          (entry?.tasks || []).forEach(t => {
+            if (t.status === 'approved') approvedInScope.push(t);
+          });
+        }
+      });
+    } else {
+      const todayHist = stateRef.calendarHistory?.[todayStr]?.[childId];
+      (todayHist?.tasks || []).forEach(t => {
+        if (t.status === 'approved') approvedInScope.push(t);
+      });
+    }
+
+    const requiredTasksStatus = reward.requiredMasterTaskIds.map(reqId => {
+      const master = masterMap.get(reqId);
+      const masterTitle = master?.title?.toLowerCase().trim() || '';
+      const completed = approvedInScope.some(
+        t =>
+          (t.masterTaskId && t.masterTaskId === reqId) ||
+          (masterTitle && t.title?.toLowerCase().trim() === masterTitle)
+      );
+      return {
+        id: reqId,
+        title: master?.title || 'Tarea requerida',
+        completed
+      };
+    });
+
+    const missingTasks = requiredTasksStatus.filter(t => !t.completed);
+    return {
+      eligible: missingTasks.length === 0,
+      missingTasks,
+      requiredTasksStatus,
+      scope
+    };
+  }, [data]);
+
+  const getUnreviewedPastTasks = useCallback((stateRef = data) => {
+    const result = [];
+    const dates = Object.keys(stateRef.calendarHistory || {}).sort().reverse();
+    dates.forEach(dateStr => {
+      const byChild = stateRef.calendarHistory[dateStr] || {};
+      Object.entries(byChild).forEach(([childId, dayEntry]) => {
+        (dayEntry?.tasks || []).forEach(task => {
+          if (task.status === 'unreviewed') {
+            result.push({ dateStr, childId, task });
+          }
+        });
+      });
+    });
+    return result;
+  }, [data]);
 
   const isAssignmentPausedNow = (assignment, targetDateStr = getTodayStr()) => {
     return Boolean(assignment?.isPaused && assignment?.pausedUntil && assignment.pausedUntil > targetDateStr);
@@ -564,20 +667,49 @@ export const AppProvider = ({ children }) => {
   // Quick inline edit of a daily task without mutating masterTasks (REQ-TASK-009)
   const editDailyTask = (assignmentId, updates) => {
     if (activeRole !== 'parent') return;
-    setData(prev => ({
-      ...prev,
-      todayAssignments: prev.todayAssignments.map(asg => {
+    setData(prev => {
+      const target = prev.todayAssignments.find(a => a.id === assignmentId);
+      if (!target) return prev;
+      const nextPoints = updates.points !== undefined ? Math.max(0, Number(updates.points) || 0) : target.points;
+      const pointsDiff = target.status === 'approved' ? nextPoints - target.points : 0;
+      const todayStr = getTodayStr();
+
+      const updatedAssignments = prev.todayAssignments.map(asg => {
         if (asg.id === assignmentId) {
           return {
             ...asg,
             title: updates.title !== undefined ? updates.title : asg.title,
-            points: updates.points !== undefined ? Math.max(0, Number(updates.points) || 0) : asg.points,
-            note: updates.note !== undefined ? updates.note : asg.note
+            points: nextPoints,
+            note: updates.note !== undefined ? updates.note : asg.note,
+            isMandatory: updates.isMandatory !== undefined ? Boolean(updates.isMandatory) : asg.isMandatory
           };
         }
         return asg;
-      })
-    }));
+      });
+
+      if (pointsDiff !== 0) {
+        const deltaTx = {
+          id: `tx-edit-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+          familyId: prev.family?.id || 'fam-1',
+          childId: target.childId,
+          type: 'retroactive_adjustment',
+          points: pointsDiff,
+          reason: `Ajuste de puntaje en tarea aprobada: ${updates.title || target.title}`,
+          date: todayStr,
+          timestamp: new Date().toISOString(),
+          actor: activeTutor?.name || 'Papás',
+          isReversed: false,
+          sourceRefId: target.id
+        };
+        return reconcileWithLedger({
+          ...prev,
+          todayAssignments: updatedAssignments,
+          transactions: [...(prev.transactions || []), deltaTx]
+        }, todayStr);
+      }
+
+      return { ...prev, todayAssignments: updatedAssignments };
+    });
   };
 
   // Delete task from child's day and renormalize orderIndex (1..N)
@@ -615,6 +747,7 @@ export const AppProvider = ({ children }) => {
       const nextOrder = currentMax + 1;
       const todayStr = getTodayStr();
 
+      const parsedPoints = taskData.points !== undefined && taskData.points !== '' ? Math.max(0, Number(taskData.points)) : 20;
       const newTask = {
         id: `asg-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
         familyId: prev.family?.id || 'fam-1',
@@ -622,7 +755,11 @@ export const AppProvider = ({ children }) => {
         masterTaskId: taskData.masterTaskId || null,
         date: todayStr,
         title: taskData.title,
-        points: Number(taskData.points) || 20,
+        points: Number.isNaN(parsedPoints) ? 20 : parsedPoints,
+        isMandatory: Boolean(taskData.isMandatory),
+        isRepairTask: Boolean(taskData.isRepairTask),
+        repairSourceDate: taskData.repairSourceDate || null,
+        repairSourceTaskId: taskData.repairSourceTaskId || null,
         approvalMode: taskData.approvalMode || 'kid_request',
         iconSvg: taskData.iconSvg || '⭐',
         orderIndex: nextOrder,
@@ -698,6 +835,7 @@ export const AppProvider = ({ children }) => {
           date: todayStr,
           title: t.title,
           points: t.points,
+          isMandatory: Boolean(t.isMandatory || matchedMaster?.isMandatory),
           approvalMode: matchedMaster?.defaultApprovalMode || 'kid_request',
           iconSvg: t.iconSvg || '🌟',
           orderIndex: currentMaxOrder + addedCount,
@@ -763,6 +901,7 @@ export const AppProvider = ({ children }) => {
       addQuickTaskToChildDay(childId, {
         title: masterTask.title,
         points: masterTask.defaultPoints,
+        isMandatory: Boolean(masterTask.isMandatory),
         approvalMode: masterTask.defaultApprovalMode,
         iconSvg: masterTask.iconSvg,
         note: masterTask.description,
@@ -875,17 +1014,27 @@ export const AppProvider = ({ children }) => {
   const saveMasterTask = (taskData) => {
     if (activeRole !== 'parent') return;
     setData(prev => {
+      const parsedDefaultPts = taskData.defaultPoints !== undefined && taskData.defaultPoints !== ''
+        ? Math.max(0, Number(taskData.defaultPoints))
+        : 20;
+      const safePoints = Number.isNaN(parsedDefaultPts) ? 20 : parsedDefaultPts;
+
       if (taskData.id) {
         return {
           ...prev,
-          masterTasks: prev.masterTasks.map(mt => mt.id === taskData.id ? { ...mt, ...taskData } : mt)
+          masterTasks: prev.masterTasks.map(mt =>
+            mt.id === taskData.id
+              ? { ...mt, ...taskData, defaultPoints: safePoints, isMandatory: Boolean(taskData.isMandatory) }
+              : mt
+          )
         };
       }
       const newTask = {
         ...taskData,
         id: `mt-${Date.now()}`,
         familyId: prev.family?.id || 'fam-1',
-        defaultPoints: Number(taskData.defaultPoints) || 20,
+        defaultPoints: safePoints,
+        isMandatory: Boolean(taskData.isMandatory),
         defaultApprovalMode: taskData.defaultApprovalMode || 'kid_request',
         iconSvg: taskData.iconSvg || '🎯',
         category: taskData.category || 'Hogar',
@@ -974,31 +1123,56 @@ export const AppProvider = ({ children }) => {
   };
 
   // ----------------------------------------------------
-  // REWARDS & REDEMPTIONS & LOCKOUTS
+  // REWARDS, RESERVED POINTS (ESCROW), COUPONS & LOCKOUTS
   // ----------------------------------------------------
 
   const requestRewardRedemption = (rewardId) => {
     const reward = data.rewards.find(r => r.id === rewardId);
-    if (!reward) return;
+    if (!reward) return { ok: false, error: 'Premio no encontrado.' };
 
     // Auto-unlock check if lockUntil expired
     if (reward.isLocked && (!reward.lockUntil || new Date(reward.lockUntil).getTime() > Date.now())) {
-      return;
+      return { ok: false, error: 'Este premio se encuentra bloqueado temporalmente.' };
     }
 
-    if (activeChild.currentPoints < reward.pointsCost) {
-      alert(`¡Te faltan ${reward.pointsCost - activeChild.currentPoints} puntos para este premio! 🚀`);
-      return;
+    // Check pending mandatory tasks (REQ-TASK-013)
+    const pendingMandatory = getPendingMandatoryTasks(activeChildId);
+    if (pendingMandatory.length > 0) {
+      return {
+        ok: false,
+        error: `Primero debes completar tus tareas obligatorias: ${pendingMandatory.map(t => t.title).join(', ')}`
+      };
     }
 
+    // Check special reward required tasks (REQ-REW-002 / REQ-REW-006)
+    const specialCheck = getSpecialRewardEligibility(reward, activeChildId);
+    if (!specialCheck.eligible) {
+      return {
+        ok: false,
+        error: `Para este premio especial faltan completar: ${specialCheck.missingTasks.map(t => t.title).join(', ')}`
+      };
+    }
+
+    // Check FREE (non-reserved) balance (Escrow)
+    const availablePts = getAvailablePointsForChild(activeChildId);
+    if (availablePts < reward.pointsCost) {
+      return {
+        ok: false,
+        error: `¡Te faltan ${reward.pointsCost - availablePts} puntos disponibles para este premio! 🚀`
+      };
+    }
+
+    const todayStr = getTodayStr();
     const newRedemption = {
-      id: `red-${Date.now()}`,
+      id: `red-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       childId: activeChildId,
       rewardId: reward.id,
       rewardTitle: reward.title,
-      pointsCost: reward.pointsCost,
+      pointsCost: Number(reward.pointsCost) || 0,
       iconSvg: reward.iconSvg,
       requestedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      requestedDate: todayStr,
+      reservedFromClosedCycle: false,
       status: 'pending'
     };
 
@@ -1008,31 +1182,64 @@ export const AppProvider = ({ children }) => {
     }));
 
     triggerConfetti();
+    return { ok: true, redemption: newRedemption };
   };
 
   const authorizeRedemption = (redemptionId) => {
-    if (activeRole !== 'parent') return;
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const targetRed = (data.pendingRedemptions || []).find(r => r.id === redemptionId);
+    if (!targetRed) return { ok: false, error: 'Solicitud de canje no encontrada.' };
+    const targetChild = (data.children || []).find(c => c.id === targetRed.childId);
+    if (!targetRed.reservedFromClosedCycle && (targetChild?.currentPoints || 0) < (targetRed.pointsCost || 0)) {
+      return { ok: false, error: 'Saldo insuficiente para autorizar el canje.' };
+    }
+
+    const todayStr = getTodayStr();
+    const actorName = activeTutor?.name || 'Papás';
+    const newCoupon = {
+      id: `cpn-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      familyId: data.family?.id || 'fam-1',
+      childId: targetRed.childId,
+      rewardId: targetRed.rewardId || null,
+      rewardTitle: targetRed.rewardTitle,
+      iconSvg: targetRed.iconSvg || '🎁',
+      origin: 'redemption',
+      pointsSpent: Number(targetRed.pointsCost) || 0,
+      proportionalAmount: null,
+      status: 'active',
+      issuedAt: new Date().toISOString(),
+      issuedDate: todayStr,
+      issuedBy: actorName,
+      lockedUntil: null,
+      usedAt: null,
+      usedBy: null,
+      revokedAt: null,
+      revokedBy: null,
+      revocationReason: null,
+      sourceRefId: targetRed.id
+    };
+
     setData(prev => {
       const red = prev.pendingRedemptions.find(r => r.id === redemptionId);
       if (!red) return prev;
-      const todayStr = getTodayStr();
-      const actorName = activeTutor?.name || 'Papás';
-
       const updatedRedemptions = prev.pendingRedemptions.filter(r => r.id !== redemptionId);
+      const nextTransactions = [...(prev.transactions || [])];
 
-      const redemptionTx = {
-        id: `tx-red-${Date.now()}`,
-        familyId: prev.family?.id || 'fam-1',
-        childId: red.childId,
-        type: 'reward_redemption',
-        points: -Math.abs(red.pointsCost),
-        reason: `Canje de premio: ${red.rewardTitle}`,
-        date: todayStr,
-        timestamp: new Date().toISOString(),
-        actor: actorName,
-        isReversed: false,
-        sourceRefId: red.id
-      };
+      if (!red.reservedFromClosedCycle && (red.pointsCost || 0) > 0) {
+        nextTransactions.push({
+          id: `tx-red-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+          familyId: prev.family?.id || 'fam-1',
+          childId: red.childId,
+          type: 'reward_redemption',
+          points: -Math.abs(red.pointsCost),
+          reason: `Canje de premio: ${red.rewardTitle}`,
+          date: todayStr,
+          timestamp: new Date().toISOString(),
+          actor: actorName,
+          isReversed: false,
+          sourceRefId: red.id
+        });
+      }
 
       const existingDate = prev.calendarHistory?.[todayStr] || {};
       const existingChildDay = existingDate[red.childId] || {
@@ -1048,7 +1255,7 @@ export const AppProvider = ({ children }) => {
       const historyRedemption = {
         id: red.id,
         rewardTitle: red.rewardTitle,
-        pointsCost: red.pointsCost,
+        pointsCost: Number(red.pointsCost) || 0,
         redeemedAt: red.requestedAt || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isRefunded: false
       };
@@ -1056,7 +1263,8 @@ export const AppProvider = ({ children }) => {
       return reconcileWithLedger({
         ...prev,
         pendingRedemptions: updatedRedemptions,
-        transactions: [...(prev.transactions || []), redemptionTx],
+        coupons: [...(prev.coupons || []), newCoupon],
+        transactions: nextTransactions,
         calendarHistory: {
           ...prev.calendarHistory,
           [todayStr]: {
@@ -1071,30 +1279,173 @@ export const AppProvider = ({ children }) => {
     });
 
     triggerConfetti();
+    return { ok: true, coupon: newCoupon };
   };
 
   const denyRedemption = (redemptionId) => {
     if (activeRole !== 'parent') return;
+    setData(prev => {
+      const red = prev.pendingRedemptions.find(r => r.id === redemptionId);
+      if (!red) return prev;
+      const updatedPending = prev.pendingRedemptions.filter(r => r.id !== redemptionId);
+      const todayStr = getTodayStr();
+      const actorName = activeTutor?.name || 'Papás';
+
+      // Si los puntos estaban apartados de un ciclo ya cerrado, convertirlos al premio proporcional en cupón
+      if (red.reservedFromClosedCycle && (red.pointsCost || 0) > 0) {
+        const autoLiq = prev.family?.autoLiquidation;
+        const prop = computeProportionalReward(red.pointsCost, autoLiq);
+        const linkedReward = prev.rewards.find(r => r.id === autoLiq?.rewardId);
+        const isRewardLocked = Boolean(
+          linkedReward?.isLocked && (!linkedReward.lockUntil || new Date(linkedReward.lockUntil).getTime() > Date.now())
+        );
+
+        if (prop) {
+          const fallbackCoupon = {
+            id: `cpn-deny-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+            familyId: prev.family?.id || 'fam-1',
+            childId: red.childId,
+            rewardId: autoLiq?.rewardId || null,
+            rewardTitle: prop.rewardTitle,
+            iconSvg: linkedReward?.iconSvg || prop.iconSvg,
+            origin: 'auto_liquidation',
+            pointsSpent: red.pointsCost,
+            proportionalAmount: prop.formattedAmount,
+            status: 'active',
+            issuedAt: new Date().toISOString(),
+            issuedDate: red.requestedDate || todayStr,
+            issuedBy: `Conversión tras rechazo (${actorName})`,
+            lockedUntil: isRewardLocked ? (linkedReward.lockUntil || 'indefinite') : null,
+            usedAt: null,
+            usedBy: null,
+            revokedAt: null,
+            revokedBy: null,
+            revocationReason: null,
+            sourceRefId: red.id
+          };
+          return {
+            ...prev,
+            pendingRedemptions: updatedPending,
+            coupons: [...(prev.coupons || []), fallbackCoupon]
+          };
+        }
+      }
+
+      return {
+        ...prev,
+        pendingRedemptions: updatedPending
+      };
+    });
+  };
+
+  // Exclusive Parental Coupon Controls (REQ-REW-009)
+  const grantCouponToChild = (childId, rewardId, reason = '') => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const reward = data.rewards.find(r => r.id === rewardId);
+    if (!reward) return { ok: false, error: 'Premio no encontrado en el catálogo.' };
+    const todayStr = getTodayStr();
+    const actorName = activeTutor?.name || 'Papás';
+
+    const newCoupon = {
+      id: `cpn-gift-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      familyId: data.family?.id || 'fam-1',
+      childId,
+      rewardId: reward.id,
+      rewardTitle: reward.title,
+      iconSvg: reward.iconSvg || '🎁',
+      origin: 'parent_gift',
+      pointsSpent: 0,
+      proportionalAmount: null,
+      status: 'active',
+      issuedAt: new Date().toISOString(),
+      issuedDate: todayStr,
+      issuedBy: reason ? `${actorName} (${reason})` : actorName,
+      lockedUntil: null,
+      usedAt: null,
+      usedBy: null,
+      revokedAt: null,
+      revokedBy: null,
+      revocationReason: null,
+      sourceRefId: null
+    };
+
     setData(prev => ({
       ...prev,
-      pendingRedemptions: prev.pendingRedemptions.filter(r => r.id !== redemptionId)
+      coupons: [...(prev.coupons || []), newCoupon]
     }));
+    triggerConfetti();
+    return { ok: true, coupon: newCoupon };
+  };
+
+  const markCouponAsUsed = (couponId) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const actorName = activeTutor?.name || 'Papás';
+    setData(prev => ({
+      ...prev,
+      coupons: (prev.coupons || []).map(c =>
+        c.id === couponId && c.status === 'active'
+          ? { ...c, status: 'used', usedAt: new Date().toISOString(), usedBy: actorName }
+          : c
+      )
+    }));
+    return { ok: true };
+  };
+
+  const revokeCoupon = (couponId, reason = 'Eliminado por los padres') => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const actorName = activeTutor?.name || 'Papás';
+    let found = false;
+    setData(prev => ({
+      ...prev,
+      coupons: (prev.coupons || []).map(c => {
+        if (c.id === couponId && c.status === 'active') {
+          found = true;
+          return {
+            ...c,
+            status: 'revoked',
+            revokedAt: new Date().toISOString(),
+            revokedBy: actorName,
+            revocationReason: reason
+          };
+        }
+        return c;
+      })
+    }));
+    return { ok: found };
   };
 
   const saveReward = (rewardData) => {
     if (activeRole !== 'parent') return;
     setData(prev => {
+      const isSpecial = Boolean(rewardData.isSpecial);
+      const rawCost = rewardData.pointsCost !== undefined && rewardData.pointsCost !== ''
+        ? Number(rewardData.pointsCost)
+        : (isSpecial ? 0 : 10);
+      const safeCost = Number.isNaN(rawCost) ? (isSpecial ? 0 : 10) : Math.max(isSpecial ? 0 : 1, rawCost);
+
+      const normalizedFields = {
+        ...rewardData,
+        pointsCost: safeCost,
+        isProportional: Boolean(rewardData.isProportional),
+        proportionalType: rewardData.isProportional ? (rewardData.proportionalType || 'time_minutes') : null,
+        pointsPerUnitBase: rewardData.isProportional ? Math.max(1, Number(rewardData.pointsPerUnitBase) || 1) : null,
+        unitsPerBase: rewardData.isProportional ? Math.max(0.01, Number(rewardData.unitsPerBase) || 1) : null,
+        unitLabel: rewardData.isProportional ? (rewardData.unitLabel || 'min') : null,
+        isSpecial,
+        requiredMasterTaskIds: isSpecial ? (rewardData.requiredMasterTaskIds || []) : [],
+        requirementScope: isSpecial ? (rewardData.requirementScope || 'daily') : null
+      };
+
       if (rewardData.id) {
         return {
           ...prev,
-          rewards: prev.rewards.map(r => r.id === rewardData.id ? { ...r, ...rewardData } : r)
+          rewards: prev.rewards.map(r => r.id === rewardData.id ? { ...r, ...normalizedFields } : r)
         };
       }
       const newReward = {
-        ...rewardData,
+        ...normalizedFields,
         id: `rew-${Date.now()}`,
         familyId: prev.family?.id || 'fam-1',
-        pointsCost: Number(rewardData.pointsCost) || 100,
         iconSvg: rewardData.iconSvg || '🎁',
         isLocked: false,
         availableFor: rewardData.availableFor || ['all']
@@ -1107,11 +1458,20 @@ export const AppProvider = ({ children }) => {
   };
 
   const deleteReward = (id) => {
-    if (activeRole !== 'parent') return;
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const fam = data.family || {};
+    const isResetActive = fam.pointsRule === 'daily_reset' || fam.pointsRule === 'weekly_reset';
+    if (isResetActive && fam.autoLiquidation?.rewardId === id) {
+      return {
+        ok: false,
+        error: 'Este premio es el premio proporcional obligatorio del corte activo. Configura otro antes de eliminarlo.'
+      };
+    }
     setData(prev => ({
       ...prev,
       rewards: prev.rewards.filter(r => r.id !== id)
     }));
+    return { ok: true };
   };
 
   // Lock / Unlock Reward (preserves null for indefinite locks)
@@ -1192,6 +1552,7 @@ export const AppProvider = ({ children }) => {
         childId,
         type: 'retroactive_adjustment',
         points: pointChange,
+        taskCountDelta: wasApproved ? -1 : 1,
         reason: wasApproved
           ? `Revocación retroactiva de tarea: ${targetTask.title} (${dateStr})`
           : `Bono de justicia: tarea validada (${targetTask.title} - ${dateStr})`,
@@ -1227,6 +1588,299 @@ export const AppProvider = ({ children }) => {
 
   const retroactiveRevokeTask = (taskId, childId, dateStr) => {
     modifyPastTaskValidation(dateStr, childId, taskId);
+  };
+
+  // Aprobación / Rechazo rápido de tareas marcadas por el niño que quedaron sin revisar al cierre (REQ-TASK-014)
+  const approveUnreviewedPastTask = (dateStr, childId, taskId) => {
+    if (activeRole !== 'parent') return;
+    setData(prev => {
+      const dayData = prev.calendarHistory?.[dateStr]?.[childId];
+      if (!dayData) return prev;
+      const targetTask = (dayData.tasks || []).find(t => t.id === taskId && t.status === 'unreviewed');
+      if (!targetTask) return prev;
+
+      const todayStr = getTodayStr();
+      const actorName = activeTutor?.name || 'Papás';
+      const updatedTasks = dayData.tasks.map(t =>
+        t.id === taskId
+          ? { ...t, status: 'approved', approvedBy: actorName, isRetroactivelyModified: true }
+          : t
+      );
+
+      const allApproved = updatedTasks.every(t => t.status === 'approved');
+      const anyApproved = updatedTasks.some(t => t.status === 'approved');
+      const hasPenalties = ((dayData.penaltiesList?.length || 0) > 0) || ((dayData.penalties || 0) > 0);
+      const newStatus = allApproved && !hasPenalties ? 'full' : anyApproved && !hasPenalties ? 'partial' : 'missed';
+
+      const newTx = {
+        id: `tx-unrev-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        familyId: prev.family?.id || 'fam-1',
+        childId,
+        type: 'retroactive_adjustment',
+        points: targetTask.points || 0,
+        taskCountDelta: 1,
+        reason: `Aprobación rápida de tarea de ${dateStr}: ${targetTask.title}`,
+        date: todayStr,
+        timestamp: new Date().toISOString(),
+        actor: actorName,
+        isReversed: false,
+        sourceRefId: targetTask.id
+      };
+
+      return reconcileWithLedger({
+        ...prev,
+        transactions: [...(prev.transactions || []), newTx],
+        calendarHistory: {
+          ...prev.calendarHistory,
+          [dateStr]: {
+            ...prev.calendarHistory[dateStr],
+            [childId]: {
+              ...dayData,
+              status: newStatus,
+              tasks: updatedTasks,
+              netPoints: (dayData.netPoints || 0) + (targetTask.points || 0)
+            }
+          }
+        }
+      }, todayStr);
+    });
+    triggerConfetti();
+  };
+
+  const rejectUnreviewedPastTask = (dateStr, childId, taskId) => {
+    if (activeRole !== 'parent') return;
+    setData(prev => {
+      const dayData = prev.calendarHistory?.[dateStr]?.[childId];
+      if (!dayData) return prev;
+      const updatedTasks = (dayData.tasks || []).map(t =>
+        t.id === taskId && t.status === 'unreviewed'
+          ? { ...t, status: 'missed', isRetroactivelyModified: true }
+          : t
+      );
+      const anyApproved = updatedTasks.some(t => t.status === 'approved');
+      const hasPenalties = ((dayData.penaltiesList?.length || 0) > 0) || ((dayData.penalties || 0) > 0);
+      const newStatus = anyApproved && !hasPenalties ? 'partial' : 'missed';
+
+      return {
+        ...prev,
+        calendarHistory: {
+          ...prev.calendarHistory,
+          [dateStr]: {
+            ...prev.calendarHistory[dateStr],
+            [childId]: {
+              ...dayData,
+              status: newStatus,
+              tasks: updatedTasks
+            }
+          }
+        }
+      };
+    });
+  };
+
+  // Revocación Unificada de Tarea Mal Realizada o Incompleta (4 Opciones + Guarda Cero Saldo Negativo) [REQ-CAL-004]
+  const revokeApprovedTask = ({
+    scope = 'history',
+    dateStr,
+    childId,
+    taskId,
+    resolution = 'no_penalty',
+    repairTaskTitle = '',
+    repairMasterTaskId = null,
+    couponIdToRevoke = null,
+    reason = 'Tarea mal realizada o incompleta'
+  }) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const todayStr = getTodayStr();
+    const effectiveDate = dateStr || todayStr;
+    const actorName = activeTutor?.name || 'Papás';
+
+    // Locate target task first to perform synchronous validation before mutating
+    const targetTask =
+      scope === 'today'
+        ? (data.todayAssignments || []).find(a => a.id === taskId && a.childId === childId && a.status === 'approved')
+        : (data.calendarHistory?.[effectiveDate]?.[childId]?.tasks || []).find(
+            t => t.id === taskId && t.status === 'approved'
+          );
+
+    if (!targetTask) {
+      return { ok: false, error: 'La tarea no está aprobada o ya fue revocada.' };
+    }
+
+    const taskPoints = Math.max(0, Number(targetTask.points) || 0);
+    const child = data.children.find(c => c.id === childId);
+    const availablePts = getAvailablePointsForChild(childId);
+
+    // Guarda estricta Opción 3: Cero Saldo Negativo
+    if (resolution === 'deduct_points') {
+      if (availablePts < taskPoints) {
+        return {
+          ok: false,
+          error: `No se pueden descontar ${taskPoints} pts porque ${child?.name || 'el niño'} solo tiene ${availablePts} pts disponibles hoy (no se permite saldo negativo). Elige Tarea de Reparación, Eliminar Cupón o Solo Registro.`
+        };
+      }
+    }
+
+    // Guarda Opción 2: Cupón activo existente
+    if (resolution === 'revoke_coupon') {
+      const targetCoupon = (data.coupons || []).find(
+        c => c.id === couponIdToRevoke && c.childId === childId && c.status === 'active'
+      );
+      if (!targetCoupon) {
+        return { ok: false, error: 'Selecciona un cupón activo (sin utilizar) del niño para anular.' };
+      }
+    }
+
+    const resolvedAt = new Date().toISOString();
+    const revocationMeta = {
+      status: 'incomplete_revoked',
+      isRetroactivelyModified: true,
+      approvedBy: null,
+      revocationReason: reason || 'Tarea mal realizada o incompleta',
+      resolutionType: resolution,
+      resolvedAt,
+      resolvedBy: actorName
+    };
+
+    setData(prev => {
+      let nextTodayAssignments = [...(prev.todayAssignments || [])];
+      let nextCoupons = [...(prev.coupons || [])];
+      const nextTransactions = [...(prev.transactions || [])];
+
+      // 1) Update task in todayAssignments if scope === 'today'
+      if (scope === 'today') {
+        nextTodayAssignments = nextTodayAssignments.map(a =>
+          a.id === taskId ? { ...a, ...revocationMeta } : a
+        );
+      }
+
+      // 2) Always record in calendarHistory[effectiveDate][childId] (Invariante de Auditoría)
+      const existingDateObj = prev.calendarHistory?.[effectiveDate] || {};
+      const existingChildDay = existingDateObj[childId] || {
+        status: 'missed',
+        netPoints: 0,
+        penalties: 0,
+        tasks: [],
+        bonuses: [],
+        penaltiesList: [],
+        redemptions: []
+      };
+
+      const taskExistsInHist = (existingChildDay.tasks || []).some(t => t.id === taskId);
+      const updatedHistTasks = taskExistsInHist
+        ? existingChildDay.tasks.map(t => (t.id === taskId ? { ...t, ...revocationMeta } : t))
+        : [
+            ...(existingChildDay.tasks || []),
+            {
+              id: targetTask.id,
+              title: targetTask.title,
+              points: taskPoints,
+              completedAt: targetTask.completedAt || null,
+              ...revocationMeta
+            }
+          ];
+
+      const anyApproved = updatedHistTasks.some(t => t.status === 'approved');
+      const updatedDayStatus = anyApproved ? 'partial' : 'missed';
+
+      // 3) Apply selected resolution
+      if (resolution === 'repair_task') {
+        const childTasksToday = nextTodayAssignments.filter(a => a.childId === childId);
+        const maxOrder = childTasksToday.reduce((m, a) => Math.max(m, a.orderIndex || 0), 0);
+        const chosenTitle = (repairTaskTitle || '').trim() || `Reparar: ${targetTask.title}`;
+        nextTodayAssignments.push({
+          id: `asg-repair-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+          familyId: prev.family?.id || 'fam-1',
+          childId,
+          masterTaskId: repairMasterTaskId || null,
+          date: todayStr,
+          title: chosenTitle,
+          points: 0,
+          isMandatory: true,
+          isRepairTask: true,
+          repairSourceDate: effectiveDate,
+          repairSourceTaskId: targetTask.id,
+          approvalMode: 'kid_request',
+          iconSvg: '🛠️',
+          orderIndex: maxOrder + 1,
+          status: 'pending',
+          note: `Tarea de reparación obligatoria (0 pts) por "${targetTask.title}" del ${effectiveDate}. Completar para habilitar canjes.`,
+          completedAt: null,
+          instanceTag: null
+        });
+      } else if (resolution === 'revoke_coupon' && couponIdToRevoke) {
+        nextCoupons = nextCoupons.map(c =>
+          c.id === couponIdToRevoke && c.status === 'active'
+            ? {
+                ...c,
+                status: 'revoked',
+                revokedAt: resolvedAt,
+                revokedBy: actorName,
+                revocationReason: `Tarea mal realizada/incompleta: ${targetTask.title} (${effectiveDate})`
+              }
+            : c
+        );
+      }
+
+      // 4) Emit ledger entry
+      const cycleStart = getActiveCycleStartDate(todayStr, prev.family?.pointsRule || 'continuous');
+      const isClosedCycle = Boolean(cycleStart && effectiveDate < cycleStart);
+
+      if (resolution === 'deduct_points' && taskPoints > 0) {
+        nextTransactions.push({
+          id: `tx-rev-deduct-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+          familyId: prev.family?.id || 'fam-1',
+          childId,
+          type: 'retroactive_adjustment',
+          points: -taskPoints,
+          taskCountDelta: -1,
+          reason: `Descuento por tarea mal realizada/incompleta: ${targetTask.title} (${effectiveDate})`,
+          date: todayStr,
+          timestamp: resolvedAt,
+          actor: actorName,
+          isReversed: false,
+          sourceRefId: targetTask.id
+        });
+      } else {
+        // Sin descuento del saldo actual; registra auditoría y ajuste histórico si el ciclo ya cerró
+        nextTransactions.push({
+          id: `tx-rev-audit-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+          familyId: prev.family?.id || 'fam-1',
+          childId,
+          type: 'retroactive_adjustment',
+          points: isClosedCycle ? -taskPoints : 0,
+          taskCountDelta: -1,
+          affectsTotalEarned: isClosedCycle,
+          reason: `Tarea mal realizada/incompleta (${resolution}): ${targetTask.title} (${effectiveDate})`,
+          date: isClosedCycle ? effectiveDate : todayStr,
+          timestamp: resolvedAt,
+          actor: actorName,
+          isReversed: false,
+          sourceRefId: targetTask.id
+        });
+      }
+
+      return reconcileWithLedger({
+        ...prev,
+        todayAssignments: nextTodayAssignments,
+        coupons: nextCoupons,
+        transactions: nextTransactions,
+        calendarHistory: {
+          ...prev.calendarHistory,
+          [effectiveDate]: {
+            ...existingDateObj,
+            [childId]: {
+              ...existingChildDay,
+              status: updatedDayStatus,
+              tasks: updatedHistTasks,
+              netPoints: Math.max(0, (existingChildDay.netPoints || 0) - taskPoints)
+            }
+          }
+        }
+      }, todayStr);
+    });
+
+    return { ok: true };
   };
 
   const refundPastRedemption = (dateStr, childId, redemptionId) => {
@@ -1270,15 +1924,29 @@ export const AppProvider = ({ children }) => {
           tx.childId === childId &&
           tx.type === 'reward_redemption' &&
           !tx.isReversed &&
-          (tx.sourceRefId === redemptionId || tx.reason?.includes(targetRedemption.rewardTitle))
+          tx.sourceRefId === redemptionId
         ) {
           return { ...tx, isReversed: true, reversedBy: actorName };
         }
         return tx;
       });
 
+      // Si el canje generó un cupón aún activo, anularlo también para evitar doble uso
+      const updatedCoupons = (prev.coupons || []).map(c =>
+        c.sourceRefId === redemptionId && c.status === 'active'
+          ? {
+              ...c,
+              status: 'revoked',
+              revokedAt: new Date().toISOString(),
+              revokedBy: actorName,
+              revocationReason: 'Canje reembolsado desde el calendario'
+            }
+          : c
+      );
+
       return reconcileWithLedger({
         ...prev,
+        coupons: updatedCoupons,
         transactions: [...updatedTransactions, refundTx],
         calendarHistory: {
           ...prev.calendarHistory,
@@ -1327,6 +1995,7 @@ export const AppProvider = ({ children }) => {
       }
 
       const todayStr = getTodayStr();
+      const txDate = itemType === 'bonus' ? dateStr : todayStr;
       const revertTx = {
         id: `tx-revert-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
         familyId: prev.family?.id || 'fam-1',
@@ -1334,7 +2003,7 @@ export const AppProvider = ({ children }) => {
         type: 'retroactive_adjustment',
         points: pointDelta,
         reason: reasonText,
-        date: todayStr,
+        date: txDate,
         timestamp: new Date().toISOString(),
         actor: actorName,
         isReversed: false,
@@ -1375,24 +2044,67 @@ export const AppProvider = ({ children }) => {
     if (activeRole !== 'parent') return;
     const delta = isBonus ? Math.abs(points) : -Math.abs(points);
     const todayStr = getTodayStr();
+    const actorName = activeTutor?.name || 'Papás';
+    const nowIso = new Date().toISOString();
 
     setData(prev => {
+      const txId = `tx-quick-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+      const cleanReason = reason || (isBonus ? 'Bono especial' : 'Sanción rápida');
       const newTx = {
-        id: `tx-quick-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        id: txId,
         familyId: prev.family?.id || 'fam-1',
         childId,
         type: isBonus ? 'bonus' : 'penalty',
         points: delta,
-        reason: reason || (isBonus ? 'Bono especial' : 'Sanción rápida'),
+        reason: cleanReason,
         date: todayStr,
-        timestamp: new Date().toISOString(),
-        actor: activeTutor?.name || 'Papás',
+        timestamp: nowIso,
+        actor: actorName,
         isReversed: false
       };
 
+      // Sincronizar también en calendarHistory[todayStr][childId] para auditoría completa
+      const existingDate = prev.calendarHistory?.[todayStr] || {};
+      const existingChildDay = existingDate[childId] || {
+        status: 'empty',
+        netPoints: 0,
+        penalties: 0,
+        tasks: [],
+        bonuses: [],
+        penaltiesList: [],
+        redemptions: []
+      };
+
+      const nextBonuses = isBonus
+        ? [
+            ...(existingChildDay.bonuses || []),
+            { id: txId, points: Math.abs(points), reason: cleanReason, timestamp: nowIso, actor: actorName, isReversed: false }
+          ]
+        : existingChildDay.bonuses || [];
+
+      const nextPenaltiesList = !isBonus
+        ? [
+            ...(existingChildDay.penaltiesList || []),
+            { id: txId, points: -Math.abs(points), reason: cleanReason, timestamp: nowIso, actor: actorName, isReversed: false }
+          ]
+        : existingChildDay.penaltiesList || [];
+
       return reconcileWithLedger({
         ...prev,
-        transactions: [...(prev.transactions || []), newTx]
+        transactions: [...(prev.transactions || []), newTx],
+        calendarHistory: {
+          ...prev.calendarHistory,
+          [todayStr]: {
+            ...existingDate,
+            [childId]: {
+              ...existingChildDay,
+              bonuses: nextBonuses,
+              penaltiesList: nextPenaltiesList,
+              penalties: (existingChildDay.penalties || 0) + (isBonus ? 0 : Math.abs(points)),
+              netPoints: (existingChildDay.netPoints || 0) + delta
+            }
+          }
+        }
       }, todayStr);
     });
 
@@ -1403,15 +2115,17 @@ export const AppProvider = ({ children }) => {
     applyQuickPoints(childId, points, reason, type === 'bonus');
   };
 
-  // Rutina de Cierre de Jornada, Expiración y Auto-Liquidación (23:59:59 / Catch-Up)
+  // Rutina de Cierre de Jornada, Protección de Puntos Apartados y Auto-Canje Proporcional a Cupón (v2.2)
   const executeDailyReset = useCallback((dateStr = getTodayStr()) => {
     setData(prev => {
       const family = prev.family || {};
+      const nextTodayStr = getTodayStr();
       const isDailyReset = family.pointsRule === 'daily_reset';
       const isWeeklyReset = family.pointsRule === 'weekly_reset';
       const targetDate = new Date(dateStr + 'T12:00:00');
       const isSunday = targetDate.getDay() === 0;
-      const shouldResetPoints = isDailyReset || (isWeeklyReset && isSunday);
+      const crossedWeek = isWeeklyReset && hasCrossedWeeklyCycle(dateStr, nextTodayStr);
+      const shouldResetPoints = isDailyReset || (isWeeklyReset && (isSunday || crossedWeek));
 
       const updatedCalendarHistory = { ...prev.calendarHistory };
       const currentHistoryDate = updatedCalendarHistory[dateStr] || {};
@@ -1430,9 +2144,14 @@ export const AppProvider = ({ children }) => {
           return;
         }
 
+        // Distinguir explícitamente tareas marcadas por el niño (requested -> unreviewed) de no iniciadas (pending -> missed)
         const childAssignments = (prev.todayAssignments || [])
           .filter(a => a.childId === child.id && (!a.date || a.date === dateStr))
-          .map(t => (t.status === 'pending' || t.status === 'requested' ? { ...t, status: 'missed' } : t));
+          .map(t => {
+            if (t.status === 'requested') return { ...t, status: 'unreviewed' };
+            if (t.status === 'pending') return { ...t, status: 'missed' };
+            return t;
+          });
 
         const allApproved = childAssignments.length > 0 && childAssignments.every(t => t.status === 'approved');
         const anyApproved = childAssignments.some(t => t.status === 'approved');
@@ -1467,48 +2186,130 @@ export const AppProvider = ({ children }) => {
 
       const existingTxIds = new Set((prev.transactions || []).map(tx => tx.id));
       const newTransactions = [];
+      const newCoupons = [];
+      let nextPendingRedemptions = [...(prev.pendingRedemptions || [])];
       const autoLiq = family.autoLiquidation;
 
       if (shouldResetPoints) {
         prev.children.forEach(child => {
           const resetTxId = `tx-reset-${child.id}-${dateStr}`;
+          if (existingTxIds.has(resetTxId)) return;
+
           const pointsAtClose = projectChildFromLedger(
             child,
             prev.transactions || [],
             family.pointsRule,
             dateStr
           ).currentPoints;
-          if (pointsAtClose <= 0 || existingTxIds.has(resetTxId)) return;
 
-          const pointsToLiquidate = pointsAtClose;
-          if (autoLiq?.enabled) {
-            let reason = '';
-            if (autoLiq.rewardType === 'money_allowance') {
-              const moneyAmount = (pointsToLiquidate * (autoLiq.conversionRate || 0.1)).toFixed(2);
-              reason = `Auto-canje por cierre de jornada: ${pointsToLiquidate} pts = ${autoLiq.currencySymbol || '$'}${moneyAmount}`;
-            } else {
-              reason = `Auto-canje por cierre de jornada: ${pointsToLiquidate} pts -> Premio: ${autoLiq.customRewardTitle || 'Premio automático'}`;
+          if (pointsAtClose <= 0) return;
+
+          // 1) Proteger puntos apartados en solicitudes pendientes de canje del ciclo que cierra
+          let reservedFromClose = 0;
+          nextPendingRedemptions = nextPendingRedemptions.map(red => {
+            if (
+              red.childId === child.id &&
+              red.status === 'pending' &&
+              !red.reservedFromClosedCycle &&
+              (!red.requestedDate || red.requestedDate <= dateStr)
+            ) {
+              const cost = Number(red.pointsCost) || 0;
+              if (reservedFromClose + cost <= pointsAtClose) {
+                reservedFromClose += cost;
+                if (cost > 0) {
+                  newTransactions.push({
+                    id: `tx-reserve-${red.id}-${dateStr}`,
+                    familyId: family.id || 'fam-1',
+                    childId: child.id,
+                    type: 'points_reserved',
+                    points: -cost,
+                    reason: `Puntos apartados para solicitud pendiente: ${red.rewardTitle}`,
+                    date: dateStr,
+                    timestamp: new Date().toISOString(),
+                    actor: 'Sistema (Apartado al Cierre)',
+                    isReversed: false,
+                    sourceRefId: red.id
+                  });
+                }
+                return { ...red, reservedFromClosedCycle: true };
+              }
             }
+            return red;
+          });
+
+          // 2) Auto-canjear saldo libre sobrante a Cupón Proporcional (sin points_expiration)
+          const freePointsToLiquidate = Math.max(0, pointsAtClose - reservedFromClose);
+          if (freePointsToLiquidate <= 0) return;
+
+          const prop = computeProportionalReward(freePointsToLiquidate, autoLiq);
+          if (prop) {
+            const linkedReward = (prev.rewards || []).find(r => r.id === autoLiq?.rewardId);
+            const isRewardLocked = Boolean(
+              linkedReward?.isLocked && (!linkedReward.lockUntil || new Date(linkedReward.lockUntil).getTime() > Date.now())
+            );
+            const reason = `Auto-canje por cierre de jornada: ${freePointsToLiquidate} pts = ${prop.formattedAmount} (${prop.baseTitle})`;
 
             newTransactions.push({
               id: resetTxId,
               familyId: family.id || 'fam-1',
               childId: child.id,
               type: 'reward_redemption',
-              points: -pointsToLiquidate,
+              points: -freePointsToLiquidate,
               reason,
               date: dateStr,
               timestamp: new Date().toISOString(),
               actor: 'Sistema (Cierre Diario)',
               isReversed: false
             });
+
+            newCoupons.push({
+              id: `cpn-reset-${child.id}-${dateStr}`,
+              familyId: family.id || 'fam-1',
+              childId: child.id,
+              rewardId: autoLiq?.rewardId || null,
+              rewardTitle: prop.rewardTitle,
+              iconSvg: linkedReward?.iconSvg || prop.iconSvg,
+              origin: 'auto_liquidation',
+              pointsSpent: freePointsToLiquidate,
+              proportionalAmount: prop.formattedAmount,
+              status: 'active',
+              issuedAt: new Date().toISOString(),
+              issuedDate: dateStr,
+              issuedBy: 'Sistema (Cierre Automático)',
+              lockedUntil: isRewardLocked ? (linkedReward.lockUntil || 'indefinite') : null,
+              usedAt: null,
+              usedBy: null,
+              revokedAt: null,
+              revokedBy: null,
+              revocationReason: null,
+              sourceRefId: resetTxId
+            });
+
+            // También visible en redemptions del calendario de esa fecha
+            const childDayEntry = updatedCalendarHistory[dateStr]?.[child.id];
+            if (childDayEntry) {
+              updatedCalendarHistory[dateStr][child.id] = {
+                ...childDayEntry,
+                redemptions: [
+                  ...(childDayEntry.redemptions || []),
+                  {
+                    id: resetTxId,
+                    rewardTitle: `Auto-canje: ${prop.rewardTitle}`,
+                    pointsCost: freePointsToLiquidate,
+                    redeemedAt: '23:59',
+                    isRefunded: false
+                  }
+                ]
+              };
+            }
           } else {
+            // Respaldo defensivo solo si un estado legado carece de premio proporcional válido
             newTransactions.push({
               id: resetTxId,
               familyId: family.id || 'fam-1',
               childId: child.id,
               type: 'points_expiration',
-              points: -pointsToLiquidate,
+              points: -freePointsToLiquidate,
               reason: `Expiración de puntos al cierre de ciclo (${dateStr})`,
               date: dateStr,
               timestamp: new Date().toISOString(),
@@ -1519,13 +2320,25 @@ export const AppProvider = ({ children }) => {
         });
       }
 
-      const nextTodayStr = getTodayStr();
       let nextTodayAssignments = prev.todayAssignments;
       if (nextTodayStr > dateStr) {
-        // Regenerar tareas del nuevo día desde masterTasks
+        // Regenerar tareas del nuevo día desde masterTasks + arrastrar tareas de reparación no aprobadas
         const generated = [];
         prev.children.forEach(child => {
           let orderIdx = 1;
+
+          // Arrastre de tareas de reparación pendientes (0 pts, obligatorias)
+          const pendingRepairs = (prev.todayAssignments || []).filter(
+            a => a.childId === child.id && a.isRepairTask && a.status !== 'approved'
+          );
+          pendingRepairs.forEach(rep => {
+            generated.push({
+              ...rep,
+              date: nextTodayStr,
+              orderIndex: orderIdx++
+            });
+          });
+
           (prev.masterTasks || []).forEach(mt => {
             const rule = (mt.assignedChildren || []).find(ac => (ac.childId || ac) === child.id);
             if (rule && shouldScheduleApplyOnDate(rule, nextTodayStr)) {
@@ -1537,6 +2350,8 @@ export const AppProvider = ({ children }) => {
                 date: nextTodayStr,
                 title: mt.title,
                 points: mt.defaultPoints,
+                isMandatory: Boolean(mt.isMandatory),
+                isRepairTask: false,
                 approvalMode: mt.defaultApprovalMode,
                 iconSvg: mt.iconSvg,
                 orderIndex: orderIdx++,
@@ -1554,12 +2369,12 @@ export const AppProvider = ({ children }) => {
         ...prev,
         lastResetDate: nextTodayStr,
         todayAssignments: nextTodayAssignments,
+        pendingRedemptions: nextPendingRedemptions,
+        coupons: [...(prev.coupons || []), ...newCoupons],
         transactions: [...(prev.transactions || []), ...newTransactions],
         calendarHistory: updatedCalendarHistory
       };
 
-      // Si cerramos la misma fecha dateStr en una prueba unitaria manual sin cambiar de día,
-      // proyectar usando el nuevo saldo (0 si se liquidó/expiró)
       const projected = reconcileWithLedger(nextState, nextTodayStr);
       if (shouldResetPoints && dateStr === nextTodayStr) {
         return {
@@ -1673,7 +2488,7 @@ export const AppProvider = ({ children }) => {
   };
 
   const updateFamilySettings = async (newSettings) => {
-    if (activeRole !== 'parent') return;
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
     let processedSettings = { ...newSettings };
     if (processedSettings.masterPin) {
       const salt = generateSalt();
@@ -1682,11 +2497,106 @@ export const AppProvider = ({ children }) => {
       processedSettings.masterPinHash = digest;
       processedSettings.masterPinSalt = salt;
     }
+
+    const nextRule = processedSettings.pointsRule || data.family?.pointsRule || 'continuous';
+    const nextAutoLiq = processedSettings.autoLiquidation !== undefined
+      ? processedSettings.autoLiquidation
+      : data.family?.autoLiquidation;
+
+    // Guarda obligatoria: no se puede activar daily_reset o weekly_reset sin premio proporcional válido
+    if ((nextRule === 'daily_reset' || nextRule === 'weekly_reset') && !isValidProportionalConfig(nextAutoLiq)) {
+      return {
+        ok: false,
+        error: 'Para activar el corte diario o semanal debes configurar primero un premio proporcional obligatorio (ej. minutos de Tablet/TV o dinero).'
+      };
+    }
+
     const todayStr = getTodayStr();
-    setData(prev => reconcileWithLedger({
-      ...prev,
-      family: { ...prev.family, ...processedSettings }
-    }, todayStr));
+    const actorName = activeTutor?.name || 'Papás';
+
+    setData(prev => {
+      const prevRule = prev.family?.pointsRule || 'continuous';
+      const switchingFromContinuousToReset =
+        (prevRule === 'continuous' || prevRule === 'cumulative') &&
+        (nextRule === 'daily_reset' || nextRule === 'weekly_reset');
+
+      const conversionTxs = [];
+      const conversionCoupons = [];
+
+      // Al pasar de continuo a corte diario/semanal, convertir saldo libre acumulado en Cupón proporcional
+      if (switchingFromContinuousToReset && isValidProportionalConfig(nextAutoLiq)) {
+        const linkedReward = (prev.rewards || []).find(r => r.id === nextAutoLiq?.rewardId);
+        const isRewardLocked = Boolean(
+          linkedReward?.isLocked && (!linkedReward.lockUntil || new Date(linkedReward.lockUntil).getTime() > Date.now())
+        );
+
+        (prev.children || []).forEach(child => {
+          const reserved = (prev.pendingRedemptions || [])
+            .filter(r => r.childId === child.id && r.status === 'pending' && !r.reservedFromClosedCycle)
+            .reduce((s, r) => s + (Number(r.pointsCost) || 0), 0);
+          const freePts = Math.max(0, (child.currentPoints || 0) - reserved);
+          if (freePts <= 0) return;
+
+          const prop = computeProportionalReward(freePts, nextAutoLiq);
+          if (!prop) return;
+
+          const txId = `tx-switch-${child.id}-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+          conversionTxs.push({
+            id: txId,
+            familyId: prev.family?.id || 'fam-1',
+            childId: child.id,
+            type: 'reward_redemption',
+            points: -freePts,
+            reason: `Conversión automática al activar ${nextRule === 'daily_reset' ? 'corte diario' : 'corte semanal'}: ${freePts} pts = ${prop.formattedAmount} (${prop.baseTitle})`,
+            date: todayStr,
+            timestamp: new Date().toISOString(),
+            actor: actorName,
+            isReversed: false
+          });
+
+          conversionCoupons.push({
+            id: `cpn-switch-${child.id}-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+            familyId: prev.family?.id || 'fam-1',
+            childId: child.id,
+            rewardId: nextAutoLiq?.rewardId || null,
+            rewardTitle: prop.rewardTitle,
+            iconSvg: linkedReward?.iconSvg || prop.iconSvg,
+            origin: 'auto_liquidation',
+            pointsSpent: freePts,
+            proportionalAmount: prop.formattedAmount,
+            status: 'active',
+            issuedAt: new Date().toISOString(),
+            issuedDate: todayStr,
+            issuedBy: `Conversión por cambio de política (${actorName})`,
+            lockedUntil: isRewardLocked ? (linkedReward.lockUntil || 'indefinite') : null,
+            usedAt: null,
+            usedBy: null,
+            revokedAt: null,
+            revokedBy: null,
+            revocationReason: null,
+            sourceRefId: txId
+          });
+        });
+      }
+
+      const nextState = {
+        ...prev,
+        family: { ...prev.family, ...processedSettings },
+        coupons: [...(prev.coupons || []), ...conversionCoupons],
+        transactions: [...(prev.transactions || []), ...conversionTxs]
+      };
+
+      const projected = reconcileWithLedger(nextState, todayStr);
+      if (switchingFromContinuousToReset) {
+        return {
+          ...projected,
+          children: projected.children.map(c => ({ ...c, currentPoints: 0 }))
+        };
+      }
+      return projected;
+    });
+
+    return { ok: true };
   };
 
   const resetAllData = () => {
@@ -1732,6 +2642,11 @@ export const AppProvider = ({ children }) => {
         isAssignmentPausedNow,
         isAssignmentSkippedOnDate,
         shouldScheduleApplyOnDate,
+        getReservedPointsForChild,
+        getAvailablePointsForChild,
+        getPendingMandatoryTasks,
+        getSpecialRewardEligibility,
+        getUnreviewedPastTasks,
         markTaskAsRequestedByKid,
         approveTask,
         rejectTask,
@@ -1755,10 +2670,16 @@ export const AppProvider = ({ children }) => {
         requestRewardRedemption,
         authorizeRedemption,
         denyRedemption,
+        grantCouponToChild,
+        markCouponAsUsed,
+        revokeCoupon,
         saveReward,
         deleteReward,
         toggleRewardLock,
         modifyPastTaskValidation,
+        revokeApprovedTask,
+        approveUnreviewedPastTask,
+        rejectUnreviewedPastTask,
         refundPastRedemption,
         retroactiveValidateTask,
         retroactiveRevokeTask,

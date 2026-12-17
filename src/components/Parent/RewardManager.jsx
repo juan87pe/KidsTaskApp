@@ -1,20 +1,62 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Gift, Lock, Unlock, Plus, Trash2, Edit2, Star, ShieldAlert } from 'lucide-react';
+import { Gift, Lock, Unlock, Plus, Trash2, Ticket, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 
 export const RewardManager = ({ onOpenCreateReward, onOpenLockModal }) => {
-  const { data, deleteReward, toggleRewardLock } = useApp();
+  const {
+    data,
+    deleteReward,
+    toggleRewardLock,
+    grantCouponToChild,
+    markCouponAsUsed,
+    revokeCoupon
+  } = useApp();
+
   const [filterChild, setFilterChild] = useState('all');
+  const [deleteError, setDeleteError] = useState('');
+  const [giftChildId, setGiftChildId] = useState(data.children?.[0]?.id || '');
+  const [giftRewardId, setGiftRewardId] = useState(data.rewards?.[0]?.id || '');
+  const [giftReason, setGiftReason] = useState('');
+  const [giftFeedback, setGiftFeedback] = useState('');
 
   const filteredRewards = data.rewards.filter(r => {
     if (filterChild === 'all') return true;
     return r.availableFor === 'all' || r.availableFor === filterChild;
   });
 
+  const filteredCoupons = (data.coupons || []).filter(c => {
+    if (filterChild === 'all') return true;
+    return c.childId === filterChild;
+  });
+
+  const activeCoupons = filteredCoupons.filter(c => c.status === 'active');
+  const historyCoupons = filteredCoupons.filter(c => c.status !== 'active');
+
+  const handleDeleteReward = (rewardId) => {
+    setDeleteError('');
+    const res = deleteReward(rewardId);
+    if (res && !res.ok && res.error) {
+      setDeleteError(res.error);
+    }
+  };
+
+  const handleGrantCoupon = (e) => {
+    e.preventDefault();
+    if (!giftChildId || !giftRewardId) return;
+    const res = grantCouponToChild(giftChildId, giftRewardId, giftReason.trim());
+    if (res?.ok) {
+      setGiftReason('');
+      setGiftFeedback('¡Cupón otorgado correctamente!');
+      setTimeout(() => setGiftFeedback(''), 2500);
+    }
+  };
+
+  const masterTaskMap = new Map((data.masterTasks || []).map(mt => [mt.id, mt.title]));
+
   return (
-    <div className="space-y-5 max-w-2xl mx-auto pb-24 select-none">
+    <div className="space-y-6 max-w-2xl mx-auto pb-24 select-none">
       
       {/* Header */}
       <div className="flex items-center justify-between pt-2">
@@ -23,7 +65,7 @@ export const RewardManager = ({ onOpenCreateReward, onOpenLockModal }) => {
             🎁 Catálogo de Recompensas
           </h2>
           <p className="text-xs font-semibold text-slate-500">
-            Define el valor en puntos y aplica bloqueos temporales preventivos
+            Define premios libres, proporcionales, especiales y gestiona los cupones de tus hijos
           </p>
         </div>
 
@@ -36,6 +78,13 @@ export const RewardManager = ({ onOpenCreateReward, onOpenLockModal }) => {
           <Plus size={15} /> Nuevo Premio
         </ChunkyButton>
       </div>
+
+      {deleteError && (
+        <div role="alert" className="p-3 rounded-squircle-md bg-rose-50 border-2 border-rose-300 text-rose-800 text-xs font-bold flex items-center gap-2">
+          <AlertTriangle size={16} className="shrink-0" />
+          <span>{deleteError}</span>
+        </div>
+      )}
 
       {/* Child Filter */}
       <div className="flex items-center gap-2">
@@ -67,6 +116,9 @@ export const RewardManager = ({ onOpenCreateReward, onOpenLockModal }) => {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {filteredRewards.map(reward => {
           const isLocked = reward.isLocked;
+          const isActiveClosingReward =
+            (data.family?.pointsRule === 'daily_reset' || data.family?.pointsRule === 'weekly_reset') &&
+            data.family?.autoLiquidation?.rewardId === reward.id;
 
           return (
             <GlassCard
@@ -89,6 +141,31 @@ export const RewardManager = ({ onOpenCreateReward, onOpenLockModal }) => {
                 <h4 className="font-bold text-base text-[#1E3A5F] leading-snug">
                   {reward.title}
                 </h4>
+
+                {/* Badges for Proportional / Special */}
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {reward.isProportional && (
+                    <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                      ⚖️ {reward.pointsPerUnitBase} pts = {reward.unitsPerBase} {reward.unitLabel || 'min'}
+                    </span>
+                  )}
+                  {isActiveClosingReward && (
+                    <span className="text-[10px] font-bold bg-sky-100 text-sky-800 px-2 py-0.5 rounded-full">
+                      🔄 Premio de cierre activo
+                    </span>
+                  )}
+                  {reward.isSpecial && (
+                    <span className="text-[10px] font-bold bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full">
+                      🌟 Especial ({reward.requirementScope === 'weekly' ? 'Semana' : 'Hoy'})
+                    </span>
+                  )}
+                </div>
+
+                {reward.isSpecial && reward.requiredMasterTaskIds?.length > 0 && (
+                  <p className="text-[11px] text-purple-700 font-semibold mt-1">
+                    Requiere: {reward.requiredMasterTaskIds.map(id => masterTaskMap.get(id) || 'Tarea').join(', ')}
+                  </p>
+                )}
 
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-semibold mt-1">
                   <span>Asignado a:</span>
@@ -134,7 +211,7 @@ export const RewardManager = ({ onOpenCreateReward, onOpenLockModal }) => {
                 </button>
 
                 <button
-                  onClick={() => deleteReward(reward.id)}
+                  onClick={() => handleDeleteReward(reward.id)}
                   className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
                   title="Eliminar premio"
                 >
@@ -145,6 +222,148 @@ export const RewardManager = ({ onOpenCreateReward, onOpenLockModal }) => {
           );
         })}
       </div>
+
+      {/* Cartera de Cupones (Control Exclusivo Parental - REQ-REW-009) */}
+      <GlassCard className="p-5 border-2 border-purple-200 bg-purple-50/30 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="font-extrabold text-base text-[#1E3A5F] flex items-center gap-2">
+              <Ticket size={18} className="text-purple-600" />
+              <span>🎟️ Cartera de Cupones (Inmunes al Reset)</span>
+            </h3>
+            <p className="text-xs text-slate-500">
+              Solo los padres pueden otorgar, marcar como utilizados o eliminar cupones aún no cobrados
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 text-xs font-extrabold">
+            {activeCoupons.length} Activos
+          </span>
+        </div>
+
+        {/* Otorgar Cupón Directo (útil por error parental o premio especial) */}
+        <form onSubmit={handleGrantCoupon} className="p-3 rounded-squircle-sm bg-white border border-purple-200 space-y-2">
+          <span className="text-xs font-extrabold text-purple-900 block">
+            🎁 Otorgar Cupón Directo (sin gastar puntos)
+          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select
+              aria-label="Hijo para cupón"
+              value={giftChildId}
+              onChange={(e) => setGiftChildId(e.target.value)}
+              className="p-2 rounded-squircle-sm border border-slate-200 text-xs font-bold text-[#1E3A5F]"
+            >
+              {data.children.map(c => (
+                <option key={c.id} value={c.id}>{c.avatar} {c.name}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Premio para cupón"
+              value={giftRewardId}
+              onChange={(e) => setGiftRewardId(e.target.value)}
+              className="p-2 rounded-squircle-sm border border-slate-200 text-xs font-bold text-[#1E3A5F]"
+            >
+              {data.rewards.map(r => (
+                <option key={r.id} value={r.id}>{r.iconSvg} {r.title}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Motivo opcional (ej. compensación)"
+              value={giftReason}
+              onChange={(e) => setGiftReason(e.target.value)}
+              className="p-2 rounded-squircle-sm border border-slate-200 text-xs"
+            />
+          </div>
+          <div className="flex items-center justify-between pt-1">
+            {giftFeedback ? (
+              <span className="text-xs font-bold text-emerald-700">{giftFeedback}</span>
+            ) : <span />}
+            <ChunkyButton variant="sky" size="sm" type="submit" className="text-xs font-bold">
+              Entregar Cupón 🎟️
+            </ChunkyButton>
+          </div>
+        </form>
+
+        {/* Lista de Cupones Activos */}
+        <div className="space-y-2">
+          {activeCoupons.length === 0 ? (
+            <p className="text-xs text-slate-400 italic text-center py-2">
+              No hay cupones activos pendientes de utilizar.
+            </p>
+          ) : (
+            activeCoupons.map(coupon => {
+              const child = data.children.find(c => c.id === coupon.childId);
+              return (
+                <div
+                  key={coupon.id}
+                  className="p-3 rounded-squircle-sm bg-white border-2 border-purple-200 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-2xl">{coupon.iconSvg || '🎟️'}</span>
+                    <div>
+                      <h5 className="font-bold text-sm text-[#1E3A5F]">
+                        {coupon.rewardTitle}
+                      </h5>
+                      <p className="text-[11px] text-slate-500 font-semibold">
+                        {child?.avatar} {child?.name} • Emitido: {coupon.issuedDate} •{' '}
+                        {coupon.origin === 'auto_liquidation'
+                          ? 'Auto-canje al cierre'
+                          : coupon.origin === 'parent_gift'
+                          ? `Otorgado por ${coupon.issuedBy}`
+                          : `Canjeado (${coupon.pointsSpent} pts)`}
+                      </p>
+                      {coupon.lockedUntil && (
+                        <p className="text-[10px] font-bold text-amber-700">
+                          ⏳ En espera por bloqueo hasta: {coupon.lockedUntil}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => markCouponAsUsed(coupon.id)}
+                      className="px-2.5 py-1.5 rounded-squircle-sm bg-emerald-500 text-white text-xs font-bold hover:bg-emerald-600 flex items-center gap-1"
+                    >
+                      <CheckCircle2 size={13} /> Marcar Utilizado
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => revokeCoupon(coupon.id, 'Eliminado por los padres')}
+                      className="px-2.5 py-1.5 rounded-squircle-sm bg-rose-100 text-rose-700 text-xs font-bold hover:bg-rose-200 flex items-center gap-1"
+                    >
+                      <Trash2 size={13} /> Eliminar Cupón
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Historial reciente de cupones usados/eliminados */}
+        {historyCoupons.length > 0 && (
+          <div className="pt-2 border-t border-purple-200/70 space-y-1.5">
+            <span className="text-[11px] font-extrabold text-slate-500 uppercase">
+              Historial de Cupones ({historyCoupons.length})
+            </span>
+            {historyCoupons.slice(0, 5).map(c => {
+              const child = data.children.find(ch => ch.id === c.childId);
+              return (
+                <div key={c.id} className="text-[11px] flex items-center justify-between bg-white/70 px-2.5 py-1.5 rounded-lg border border-slate-200">
+                  <span className="font-semibold text-slate-600">
+                    {c.iconSvg} {c.rewardTitle} ({child?.name})
+                  </span>
+                  <span className={`font-bold px-2 py-0.5 rounded-full ${c.status === 'used' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                    {c.status === 'used' ? '✔️ Utilizado' : '✕ Eliminado'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </GlassCard>
 
     </div>
   );

@@ -1,6 +1,6 @@
 # Contrato de Estados y API de Contexto (`AppContext`)
 
-> **Versión:** 1.1.0  
+> **Versión:** 2.2.0  
 > **Área:** Contratos de Interfaz, Transiciones de Estado y Métodos de `AppContext`  
 
 ---
@@ -19,38 +19,47 @@ stateDiagram-v2
     requested --> approved: Padre aprueba en Centro de Aprobaciones / Ficha (+Puntos)
     requested --> pending: Padre rechaza en Centro de Aprobaciones (0 Puntos, niño puede reintentar)
     
-    approved --> missed: Corrección retroactiva en historial (Padre desmarca)
+    approved --> incomplete_revoked: Revocación por tarea mal realizada / incompleta (4 opciones)
+    unreviewed --> approved: Aviso rápido o auditoría (Padre aprueba -> Bono de Justicia)
+    unreviewed --> missed: Aviso rápido o auditoría (Padre rechaza)
     missed --> approved: Corrección retroactiva en historial (Padre valida olvido -> Bono de Justicia)
     
     pending --> missed: Cierre automático de jornada sin completar
-    requested --> missed: Cierre automático de jornada sin aprobar
+    requested --> unreviewed: Cierre automático de jornada sin visto bueno parental
 ```
 
 ### Reglas de Transición y Guardas de Rol:
 1. `pending -> requested`: Invocable por el rol `child` mediante `markTaskAsRequestedByKid(taskId)`.
 2. `requested -> approved` / `pending -> approved`: Requiere `activeRole === 'parent'` (`approveTask(assignmentId)`). Obtiene el tutor activo internamente (`activeTutor?.name || 'Papás'`) y emite transacción `task_reward`.
 3. `requested -> pending`: Requiere `activeRole === 'parent'` (`rejectTask(assignmentId)`). Devuelve la tarea a `'pending'` sin alterar el balance ni usar estado intermedio `'rejected'`.
-4. `approved -> missed` (en historial): Requiere `activeRole === 'parent'` (`modifyPastTaskValidation(dateStr, childId, taskId)`).
-5. `missed | uncompleted | pending -> approved` (en historial): Requiere `activeRole === 'parent'` (`modifyPastTaskValidation(dateStr, childId, taskId)`).
+4. `approved -> incomplete_revoked` (hoy o en historial): Requiere `activeRole === 'parent'` (`revokeApprovedTask(options)`). El padre elige una de 4 resoluciones (`repair_task`, `revoke_coupon`, `deduct_points` con guarda `availablePoints >= points`, `no_penalty`) dejando siempre registro de tarea mal realizada/incompleta.
+5. `unreviewed | missed | uncompleted | pending -> approved`: Requiere `activeRole === 'parent'` (`approveUnreviewedPastTask` o `modifyPastTaskValidation`).
+6. `unreviewed -> missed`: Requiere `activeRole === 'parent'` (`rejectUnreviewedPastTask`).
 
 ---
 
-## 2. Ciclo de Canje de Premios (`Reward` & `PendingRedemption`)
+## 2. Ciclo de Canje de Premios, Puntos Apartados y Cupones (`Reward`, `PendingRedemption` & `RewardCoupon`)
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Available: Saldo >= pointsCost Y NOT isLocked
+    [*] --> Available: SaldoLibre >= pointsCost Y NOT isLocked Y SinObligatoriasPendientes Y PrerequisitosEspecialesOK
     
-    Available --> RedemptionRequested: Niño solicita canje (requestRewardRedemption)
+    Available --> RedemptionRequested: Niño solicita canje (puntos quedan apartados)
     
-    RedemptionRequested --> RedemptionApproved: Padre autoriza (authorizeRedemption)
-    RedemptionRequested --> RedemptionDenied: Padre deniega (denyRedemption)
+    RedemptionRequested --> CouponActive: Padre autoriza (authorizeRedemption -> emite Cupón)
+    RedemptionRequested --> Available: Padre deniega en mismo ciclo (libera puntos apartados)
+    RedemptionRequested --> CouponProportional: Padre deniega tras cierre de ciclo (convierte a cupón proporcional)
     
-    RedemptionApproved --> [*]: Puntos descontados del saldo
-    RedemptionApproved --> Refunded: Padre reembolsa en Calendario (refundRedemption)
-    
-    RedemptionDenied --> Available: Puntos se mantienen intactos
+    CouponActive --> CouponUsed: Padre marca como utilizado (markCouponAsUsed)
+    CouponActive --> CouponRevoked: Padre elimina/anula cupón no usado (revokeCoupon)
+    CouponActive --> Refunded: Padre reembolsa en Calendario (refundRedemption)
 ```
+
+### Control Exclusivo Parental de Cupones:
+- `grantCouponToChild(childId, rewardId, reason)`: Solo padre; otorga un Cupón `active` del catálogo sin descontar puntos.
+- `markCouponAsUsed(couponId)`: Solo padre; cambia `active -> used`.
+- `revokeCoupon(couponId, reason)`: Solo padre; cambia `active -> revoked` (solo si está `active`).
+- Los cupones son **100% inmunes** a `daily_reset` y `weekly_reset`.
 
 ---
 
@@ -87,18 +96,23 @@ Evaluación por `scheduleType` (6 modalidades):
 ## 6. Protocolo de Cierre de Jornada (`executeDailyReset`)
 
 Ejecutado automáticamente al iniciar/hidratar o cruzar las `23:59:59` cuando `lastResetDate < todayStr` (idempotente por fecha y `tx-reset-${childId}-${closingDate}`):
-1. Archiva `todayAssignments` en `calendarHistory[closingDate][childId]`, convirtiendo tareas `pending`/`requested` a `'missed'` y marcando `isClosed: true` solo cuando corresponde a cierre de ciclo (`daily_reset` o domingo en `weekly_reset`).
-2. En `daily_reset` o domingo de `weekly_reset`, si `currentPoints > 0`:
-   - `autoLiquidation.enabled === true`: emite `reward_redemption` por `-currentPoints`.
-   - `autoLiquidation.enabled === false`: emite `points_expiration` por `-currentPoints`.
-3. Regenera `todayAssignments` para `todayStr` evaluando `shouldScheduleApplyOnDate`.
+1. Archiva `todayAssignments` en `calendarHistory[closingDate][childId]`, convirtiendo tareas `pending` a `'missed'` y `requested` a `'unreviewed'` (preservando `completedAt`). Marca `isClosed: true` cuando corresponde cierre de ciclo (`daily_reset`, o cambio de semana lunes–domingo bajo `weekly_reset`).
+2. En `daily_reset` o cierre semanal (`weekly_reset` cuando `isSunday` o `getActiveCycleStartDate(closingDate) < getActiveCycleStartDate(todayStr)`):
+   - Primero protege los puntos apartados en `pendingRedemptions` del ciclo que cierra (`reservedFromClosedCycle = true`, asiento `points_reserved`).
+   - Luego auto-canjea todo saldo **libre** restante (`freePoints > 0`) mediante el **Premio Proporcional obligatorio**, emitiendo `reward_redemption` por `-freePoints` y generando un **Cupón proporcional `active`** (con `lockedUntil` si el premio estaba bloqueado). No existe `points_expiration`.
+3. Regenera `todayAssignments` para `todayStr` evaluando `shouldScheduleApplyOnDate`, arrastrando además cualquier tarea de reparación (`isRepairTask`) que haya quedado sin aprobar.
 
 ---
 
-## 7. Protocolo de Auditoría Retroactiva (`ParentCalendarAudit`)
+## 7. Protocolo de Auditoría Retroactiva y Errores (`ParentCalendarAudit` & `ApprovalsHub`)
 
-1. **`modifyPastTaskValidation(dateStr, childId, taskId)`:**
-   - **Revocación (`approved -> missed`):** Registra `retroactive_adjustment` por `-task.points` en `dateStr`. Si la fecha pertenece a un ciclo cerrado (`daily_reset`/`weekly_reset`), **no** altera `currentPoints` de hoy; en ciclo abierto/`continuous`, deduce con piso `0`. Ajusta `totalPointsEarned` sin degradar `level`.
-   - **Validación olvidada (`missed | uncompleted | pending -> approved`, Opción B2 Bono de Justicia):** Actualiza el historial de `dateStr` y emite `retroactive_adjustment` por `+task.points` con fecha del ciclo activo de hoy (`todayStr`), acreditando tanto `currentPoints` como `totalPointsEarned`.
-2. **`refundRedemption(redemptionId, childId, dateStr)`:** Idempotente si `isRefunded === false`; marca `isReversed: true` en la transacción original y emite `refund_reversal` por `+pointsCost` acreditado al ciclo activo.
-3. **`revertPastBonusOrPenalty(dateStr, childId, itemId, itemType)`:** Marca `isReversed: true` y emite `retroactive_adjustment` compensatorio recalibrando `netPoints` y el balance proyectado.
+1. **`revokeApprovedTask(options)` (Unificado hoy e historial):**
+   - `resolution: 'repair_task'`: crea tarea obligatoria de `0 pts` (`isMandatory: true`, `isRepairTask: true`) eligiendo el padre la misma tarea u otra.
+   - `resolution: 'revoke_coupon'`: anula un cupón `active` elegido del niño (`status = 'revoked'`).
+   - `resolution: 'deduct_points'`: valida `availablePoints >= task.points`; si no alcanza, retorna `{ ok: false, error }` bloqueando saldo negativo; si alcanza, emite `retroactive_adjustment` (`-task.points`, `date: todayStr`).
+   - `resolution: 'no_penalty'`: solo registra el fallo histórico sin penalizar saldo ni cupones.
+   - Invariante en los 4 casos: marca `status: 'incomplete_revoked'`, `revocationReason`, `resolutionType`, `resolvedAt`, `resolvedBy`.
+2. **`approveUnreviewedPastTask(dateStr, childId, taskId)` / `rejectUnreviewedPastTask(dateStr, childId, taskId)`:** Resolución 1-clic desde el Aviso Rápido matutino de tareas olvidadas.
+3. **`modifyPastTaskValidation(dateStr, childId, taskId)`:** Mantiene compatibilidad para validación retroactiva (Bono de Justicia, `+points` en `todayStr`) y revocación sin penalización por defecto.
+4. **`refundRedemption(redemptionId, childId, dateStr)`:** Idempotente si `isRefunded === false`; empareja estrictamente por `sourceRefId === redemptionId`, marca `isReversed: true` y emite `refund_reversal` por `+pointsCost` en `todayStr`.
+5. **`revertPastBonusOrPenalty(dateStr, childId, itemId, itemType)`:** Marca `isReversed: true` y emite `retroactive_adjustment` compensatorio (usando `dateStr` en bonos de ciclo cerrado y `todayStr` en sanciones) recalibrando `netPoints` y el balance proyectado.

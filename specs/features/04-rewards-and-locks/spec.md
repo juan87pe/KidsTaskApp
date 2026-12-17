@@ -10,8 +10,11 @@
 ### [REQ-REW-001] Catálogo de Recompensas
 - **Universal:** El sistema deberá mantener una lista de recompensas familiares (`rewards`) con título, costo en puntos, icono SVG y estado de restricción.
 
-### [REQ-REW-002] Definición de Costo / Equivalencia en Puntos
-- **CUANDO** un padre cree o edite una recompensa en `RewardEditorModal`, el sistema deberá permitir fijar el costo requerido mediante píldoras rápidas (`50, 80, 100, 150, 200 ⭐`) o mediante un campo numérico libre.
+### [REQ-REW-002] Definición de Costo Libre, Premio Proporcional y Premio Especial
+- **CUANDO** un padre cree o edite una recompensa en `RewardEditorModal`, el sistema deberá permitir:
+  1. Fijar libremente cualquier costo entero `>= 1` para premios normales (sin mínimos ni pasos rígidos) o `>= 0` para **Premios Especiales**.
+  2. Configurar si el premio es **Proporcional** (`isProportional = true`) mediante razón intuitiva `X puntos = Y unidades` (tiempo en minutos, dinero o unidad divisible).
+  3. Configurar si el premio es **Especial** (`isSpecial = true`) seleccionando una o más tareas maestras requeridas (`requiredMasterTaskIds`) y su alcance temporal (**en el día** `'daily'` o **en la semana** `'weekly'`).
 
 ### [REQ-REW-003] Asignación por Destinatario
 - **Universal:** El sistema deberá permitir configurar `availableFor` con un hijo específico o disponible para todos los hijos del hogar (`['all']`).
@@ -22,11 +25,16 @@
 ### [REQ-REW-005] Despliegue de Candado en la Tienda Infantil
 - **MIENTRAS** un premio permanezca bloqueado (`isLocked === true`), la Tienda de Premios del Niño (`KidRewardStore`) deberá mostrar la tarjeta con filtro atenuado, insignia de candado `"🔒 Bloqueado por tus papás"`, cuenta regresiva legible (ej. `"Disponible en: 2 días"` / tiempo restante o `"Bloqueado indefinidamente"`) y botón de canje deshabilitado.
 
-### [REQ-REW-006] Solicitud de Canje por el Niño
-- **CUANDO** un niño pulse `"¡Canjear Ahora! 🎁"` en un premio desbloqueado y con saldo de puntos suficiente (`currentPoints >= pointsCost`), el sistema deberá registrar la solicitud y notificar al Centro de Aprobaciones.
+### [REQ-REW-006] Solicitud de Canje con Apartado de Puntos y Prerequisitos
+- **CUANDO** un niño pulse `"¡Canjear Ahora! 🎁"` en un premio desbloqueado, sin tareas obligatorias pendientes, cumpliendo las tareas requeridas (si es Premio Especial) y con saldo libre suficiente (`availablePoints >= pointsCost`), el sistema deberá registrar la solicitud en `pendingRedemptions`, **apartar inmediatamente** dichos puntos para evitar doble gasto y protegerlos del auto-canje al cierre, y notificar al Centro de Aprobaciones.
 
-### [REQ-REW-007] Autorización y Deducción de Puntos
-- **CUANDO** un padre autorice el canje en el Centro de Aprobaciones, el sistema deberá emitir una transacción de tipo `reward_redemption` deduciendo el costo del premio del saldo del niño (`currentPoints -= pointsCost`).
+### [REQ-REW-007] Autorización de Canje, Emisión de Cupón y Rechazo Post-Cierre
+- **CUANDO** un padre autorice el canje en el Centro de Aprobaciones, el sistema deberá descontar los puntos (si no estaban ya descontados al cierre del ciclo previo) mediante `reward_redemption` y **emitir un Cupón `active`** en la cartera de cupones del niño (`coupons`).
+- **CUANDO** un padre rechace un canje pendiente cuya solicitud pertenezca a un ciclo ya cerrado bajo `daily_reset` o `weekly_reset`, el sistema deberá convertir automáticamente esos puntos apartados en un Cupón del premio proporcional predefinido.
 
 ### [REQ-REW-008] Desbloqueo Manual Anticipado
 - **CUANDO** un padre pulse el botón `[ 🔓 Desbloquear ]` en la gestión de premios, el sistema deberá retirar inmediatamente la restricción y habilitar el premio en la tienda del niño.
+
+### [REQ-REW-009] Cartera de Cupones Inmune al Corte y Control Exclusivo Parental
+- **Universal:** Los cupones emitidos (`coupons`) deberán permanecer intactos tras cualquier `daily_reset` o `weekly_reset` (los cortes afectan únicamente a puntos).
+- **Universal:** El rol `child` únicamente podrá consultar sus cupones en modo solo lectura. Solo el rol `parent` (tras PIN) podrá **otorgar un cupón directo** del catálogo sin gastar puntos, **marcar un cupón como utilizado** (`active -> used`) o **eliminar/anular un cupón aún no utilizado** (`active -> revoked`).

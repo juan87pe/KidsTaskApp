@@ -138,10 +138,17 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
     expect(contextValues.data.children[0].currentPoints).toBe(initialMateoPoints);
   });
 
-  it('Escenario 4: Configuración de auto-liquidación de puntos al activar daily_reset [REQ-GAM-007]', async () => {
+  it('Escenario 4: Configuración de premio proporcional obligatorio al activar daily_reset y conversión de saldo previo a cupón [REQ-GAM-007]', async () => {
+    let contextValues;
+    const TestConsumer = () => {
+      contextValues = useApp();
+      return null;
+    };
+
     render(
       <AppProvider>
         <App />
+        <TestConsumer />
       </AppProvider>
     );
 
@@ -153,18 +160,12 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
     });
     fireEvent.click(dailyResetBtn);
 
-    // Entonces se abre el asistente modal de auto-liquidación
+    // Entonces se abre el asistente modal de premio proporcional obligatorio
     await waitFor(() => {
-      expect(screen.getByText('⚙️ Auto-Liquidación de Puntos')).toBeInTheDocument();
+      expect(screen.getByText('⚙️ Premio Proporcional Obligatorio al Cierre')).toBeInTheDocument();
     });
 
-    // Cuando el padre activa la auto-liquidación
-    const toggleCheckbox = screen.getByRole('checkbox', { name: /Activar auto-liquidación/i });
-    if (!toggleCheckbox.checked) {
-      fireEvent.click(toggleCheckbox);
-    }
-
-    // Y selecciona "Dinero / Paga" y la tasa de "0.10 $ por punto"
+    // Cuando el padre selecciona "Dinero / Paga" y la tasa de "0.10 $ por punto"
     const moneyBtn = screen.getByRole('button', { name: /Dinero \/ Paga/i });
     fireEvent.click(moneyBtn);
 
@@ -175,12 +176,20 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
     const saveBtn = screen.getByRole('button', { name: 'Guardar Política Familiar' });
     fireEvent.click(saveBtn);
 
-    // Entonces el modal se cierra y el indicador de auto-liquidación queda visible
+    // Entonces el modal se cierra, se muestra el indicador activo y los puntos previos de Mateo (150 pts) se convierten a Cupón ($15.00)
     await waitFor(() => {
-      expect(screen.queryByText('⚙️ Auto-Liquidación de Puntos')).not.toBeInTheDocument();
+      expect(screen.queryByText('⚙️ Premio Proporcional Obligatorio al Cierre')).not.toBeInTheDocument();
       expect(screen.getByText(/💡 Auto-liquidación activa al cierre:/i)).toBeInTheDocument();
       expect(screen.getByText(/0.1 \$ por punto/i)).toBeInTheDocument();
     });
+
+    const mateo = contextValues.data.children.find(c => c.id === 'child-mateo');
+    expect(mateo.currentPoints).toBe(0);
+    const switchCoupon = contextValues.data.coupons.find(
+      c => c.childId === 'child-mateo' && c.origin === 'auto_liquidation'
+    );
+    expect(switchCoupon).toBeDefined();
+    expect(switchCoupon.proportionalAmount).toBe('$15.00');
   });
 
   it('Escenario 5: Ejecución de auto-canje por cierre de jornada con puntos sobrantes [REQ-GAM-008]', async () => {
@@ -240,7 +249,7 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
     expect(autoLiqTx.reason).toContain('40 pts = $4.00');
   });
 
-  it('Escenario 6: Cálculo y progresión del nivel del niño según hitos de puntos [REQ-GAM-006]', async () => {
+  it('Escenario 6: Cálculo y progresión del nivel del niño independiente de la escala de puntos (por tareas aprobadas) [REQ-GAM-006]', async () => {
     let contextValues;
     const TestConsumer = () => {
       contextValues = useApp();
@@ -253,19 +262,34 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
       </AppProvider>
     );
 
-    const childId = 'child-mateo';
+    const childId = 'child-sofia'; // inicia en Nivel 2 • Explorador (baseCompletedTasks: 6)
 
     act(() => {
       contextValues.setActiveRole('parent');
     });
 
-    act(() => {
-      contextValues.applyQuickPoints(childId, 400, 'Super bono por proyecto escolar', true);
+    // Agregar y aprobar 9 tareas de 1 solo punto (escala libre pequeña) -> llega a 15+ tareas -> Nivel 3 • Aventurero
+    for (let i = 1; i <= 9; i++) {
+      act(() => {
+        contextValues.addQuickTaskToChildDay(childId, {
+          title: `Tarea libre ${i}`,
+          points: 1
+        });
+      });
+    }
+
+    const sofiaPending = contextValues.data.todayAssignments.filter(
+      a => a.childId === childId && a.title.startsWith('Tarea libre ')
+    );
+    sofiaPending.forEach(t => {
+      act(() => {
+        contextValues.approveTask(t.id);
+      });
     });
 
-    const mateo = contextValues.data.children.find(c => c.id === childId);
-    expect(mateo.totalPointsEarned).toBe(650);
-    expect(mateo.level).toBe('Nivel 4 • Campeón');
+    const sofia = contextValues.data.children.find(c => c.id === childId);
+    expect(sofia.completedTasksCount).toBeGreaterThanOrEqual(15);
+    expect(sofia.level).toBe('Nivel 3 • Aventurero');
   });
 
   it('Escenario 7: Expiración diaria sin auto-liquidación (points_expiration) y catch-up automático [REQ-GAM-004] [REQ-GAM-008]', async () => {
@@ -319,5 +343,69 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
     const mateo = contextValues.data.children.find(c => c.id === 'child-mateo');
     expect(mateo.currentPoints).toBe(0);
     expect(mateo.totalPointsEarned).toBe(30);
+  });
+
+  it('Escenario 8: Bloqueo de daily_reset sin premio proporcional + Auto-canje proporcional en minutos (8 pts = 8 min) y cierre semanal catch-up [REQ-GAM-004] [REQ-GAM-005] [REQ-GAM-007]', async () => {
+    let contextValues;
+    const TestConsumer = () => {
+      contextValues = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestConsumer />
+      </AppProvider>
+    );
+
+    act(() => {
+      contextValues.setActiveRole('parent');
+    });
+
+    // 1) Intentar activar daily_reset SIN premio proporcional -> RECHAZADO
+    let blockedRes;
+    await act(async () => {
+      blockedRes = await contextValues.updateFamilySettings({
+        pointsRule: 'daily_reset',
+        autoLiquidation: { enabled: false }
+      });
+    });
+    expect(blockedRes.ok).toBe(false);
+    expect(contextValues.data.family.pointsRule).toBe('continuous');
+
+    // 2) Activar daily_reset CON premio proporcional (20 pts = 20 min de Tablet/TV)
+    let okRes;
+    await act(async () => {
+      okRes = await contextValues.updateFamilySettings({
+        pointsRule: 'daily_reset',
+        autoLiquidation: {
+          enabled: true,
+          rewardType: 'time_minutes',
+          rewardTitle: 'Tablet o TV',
+          pointsPerUnitBase: 20,
+          unitsPerBase: 20,
+          unitLabel: 'min'
+        }
+      });
+    });
+    expect(okRes.ok).toBe(true);
+
+    // Dar 8 puntos hoy y cerrar jornada -> debe emitir cupón proporcional de 8 min
+    act(() => {
+      contextValues.applyQuickPoints('child-mateo', 8, 'Esfuerzo del día', true);
+    });
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    act(() => {
+      contextValues.executeDailyReset(todayStr);
+    });
+
+    const resetCoupon = contextValues.data.coupons.find(
+      c => c.id === `cpn-reset-child-mateo-${todayStr}`
+    );
+    expect(resetCoupon).toBeDefined();
+    expect(resetCoupon.proportionalAmount).toBe('8 min');
+    expect(resetCoupon.rewardTitle).toContain('8 min de Tablet o TV');
+    expect(resetCoupon.status).toBe('active');
   });
 });

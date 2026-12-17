@@ -61,12 +61,20 @@ Y el saldo de puntos de Mateo queda en 0 ⭐ para el nuevo día
 Y en el historial contable se registra la liquidación monetaria de $4.00 para los padres.
 ```
 
-### Escenario: Progresión de nivel mediante aprobación de tareas [REQ-GAM-006]
+### Escenario: Prerequisito de Premio Proporcional Obligatorio y Conversión al Cambiar de Política [REQ-GAM-004] [REQ-GAM-007]
 ```gherkin
-Dado que Sofía tiene 90 puntos acumulados en totalPointsEarned y ostenta "Nivel 1 • Principiante"
-Cuando el padre le aprueba una tarea de 20 puntos
-Entonces su totalPointsEarned sube a 110 puntos
-Y su nivel se actualiza inmediatamente a "Nivel 2 • Explorador" (al superar el umbral de 100 puntos).
+Dado que el hogar opera en modo "continuous" y Mateo tiene 150 puntos acumulados
+Cuando el padre intenta activar "daily_reset" sin premio proporcional configurado
+Entonces el sistema impide activar el corte hasta configurar un premio proporcional (ej. 20 pts = 20 min de Tablet/TV o dinero)
+Y al confirmar la configuración proporcional, los 150 puntos previos se convierten automáticamente en un cupón proporcional y el nuevo ciclo inicia en 0 puntos.
+```
+
+### Escenario: Progresión de nivel independiente de la escala libre de puntos [REQ-GAM-006]
+```gherkin
+Dado que Sofía tiene 6 tareas completadas y ostenta "Nivel 2 • Explorador"
+Cuando el padre le aprueba 9 tareas con puntaje libre de 1 punto cada una
+Entonces su contador histórico supera las 15 tareas aprobadas
+Y su nivel asciende a "Nivel 3 • Aventurero" sin depender del monto de puntos asignado.
 ```
 
 ### Escenario: Preservación de puntos entre semana bajo política weekly_reset [REQ-GAM-005]

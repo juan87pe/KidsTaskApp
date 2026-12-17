@@ -1,7 +1,7 @@
 # ADR 0003: Calendario de Auditoría con Poder de Corrección Retroactiva
 
 > **Estado:** Aceptado  
-> **Fecha:** 2026-08-28 (Actualizado: 2026-11-14)  
+> **Fecha:** 2026-08-28 (Actualizado: 2026-12-16 — v2.2 Unificación de Revocación en 4 Opciones y Aviso Rápido `unreviewed`)  
 > **Decisores:** Equipo de Arquitectura KidsTaskApp  
 
 ---
@@ -25,8 +25,8 @@ Se diseña el módulo **Calendario y Auditoría con Corrección Retroactiva** (`
    - `bonuses`: Bonos otorgados en la fecha.
    - `penaltiesList` y `penalties`: Sanciones aplicadas en la fecha.
    - `redemptions`: Premios canjeados en la fecha.
-3. **Validación Retroactiva (Bono de Justicia — Opción B2):** Si una tarea de un día anterior quedó en estado `uncompleted`, `missed` o `pending`, el padre dispone de un botón `[ ➕ Validar como Realizada Ahora ]`, que actualiza la tarea a `approved`, marca `isRetroactivelyModified = true`, recalcula `calendarHistory[date].netPoints` y emite una transacción `retroactive_adjustment` acreditando los puntos a `totalPointsEarned` **y** al saldo activo de hoy (`currentPoints`), incluso si la fecha pertenecía a un ciclo cerrado bajo `daily_reset` o `weekly_reset`, para que el esfuerzo del niño siempre sea recompensado.
-4. **Revocación de Aprobación Errónea (Aislamiento de Ciclo Cerrado):** Si una tarea fue aprobada indebidamente en el pasado, el botón `[ 🔄 Modificar Validación / Desmarcar ]` revierte el estado a `missed`, marca `isRetroactivelyModified = true` y descuenta de `totalPointsEarned` (sin degradar el `level` ya ganado). Si el ciclo está abierto (`continuous` o ciclo vigente), descuenta de `currentPoints` con piso en `0`; si el ciclo ya cerró (`daily_reset` / `weekly_reset`), **no descuenta** del saldo activo de hoy.
+3. **Validación Retroactiva y Aviso Rápido de Tareas `unreviewed` (Bono de Justicia):** Las tareas marcadas por el niño (`requested`) que quedaron sin visto bueno al cierre se archivan como `unreviewed` y se presentan en un **Aviso Rápido** al día siguiente para aprobación/rechazo en 1-clic. En el calendario, cualquier tarea `unreviewed`, `missed`, `uncompleted` o `pending` puede validarse retroactivamente acreditando los puntos al ciclo activo de hoy (`currentPoints`), o compensarse mediante un **Bono de puntos** o la **entrega directa de un Cupón**.
+4. **Revocación Unificada de Tarea Mal Realizada o Incompleta (4 Opciones):** Al reportar una tarea aprobada (hoy o en historial) como mal realizada o incompleta, el padre elige entre: (a) **Tarea de Reparación (`0 pts`, obligatoria, misma u otra)** que bloquea canjes hasta completarse, (b) **Eliminar un Cupón aún no utilizado**, (c) **Descontar puntos del ciclo actual** (bloqueado con advertencia si `availablePoints < task.points` para garantizar cero saldo negativo), o (d) **Solo registro histórico sin penalización**. En los 4 casos la tarea queda marcada permanentemente como `incomplete_revoked` con resolución y tutor responsable.
 5. **Reembolso Idempotente de Canje de Premio:** Si un premio fue canjeado en una fecha pasada, el botón `[ ↩️ Anular y Reembolsar Canje ]` (disponible únicamente si `isRefunded === false`) marca la transacción original como `isReversed = true`, asigna `isRefunded = true` en el historial e inyecta una transacción compensatoria de tipo `refund_reversal`, reintegrando los puntos inmediatamente al niño.
 6. **Corrección de Bonos y Sanciones Pasadas:** El padre puede anular una sanción o bono erróneo del pasado, recalculando el `currentPoints`, `netPoints` y el estado del mapa de calor de esa fecha.
 7. **Calendario Infantil Gamificado (Solo Lectura):** Los niños disponen de una versión visual simplificada con estrellas y logros para reforzar su autoestima, sin controles de edición.

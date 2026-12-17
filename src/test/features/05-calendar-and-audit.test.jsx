@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { AppProvider, useApp } from '../../context/AppContext';
 import { App } from '../../App';
 
@@ -98,15 +98,22 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     const taskContainer = taskTitle.closest('div[class*="rounded-squircle-sm"]');
     expect(within(taskContainer).getByText(/Aprobado por/i)).toBeInTheDocument();
 
-    // Cuando el padre pulsa "Modificar Validación / Desmarcar (-20)"
+    // Cuando el padre pulsa "Modificar Validación / Desmarcar (-20)" se abre el modal de 4 opciones
     const revokeBtn = within(taskContainer).getByRole('button', {
       name: /Modificar Validación \/ Desmarcar/i
     });
     fireEvent.click(revokeBtn);
 
-    // Entonces la tarea pasa a estado "No realizada" y queda marcada como modificada
     await waitFor(() => {
-      expect(within(taskContainer).getByText('No realizada')).toBeInTheDocument();
+      expect(screen.getByText(/Reportar Tarea Mal Realizada o Incompleta/i)).toBeInTheDocument();
+    });
+
+    // Selecciona "Solo registro histórico (Sin penalización)" y confirma
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar Registro/i }));
+
+    // Entonces la tarea queda registrada como "Mal realizada / Incompleta" y modificada
+    await waitFor(() => {
+      expect(within(taskContainer).getByText('Mal realizada / Incompleta')).toBeInTheDocument();
       expect(within(taskContainer).getByText('Modificado')).toBeInTheDocument();
     });
 
@@ -353,13 +360,17 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     expect(appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints).toBe(20);
     expect(appContextValue.data.children.find(c => c.id === 'child-mateo').totalPointsEarned).toBe(250);
 
-    // 1) Caso A: Revocar tarea en ciclo cerrado (2026-08-25) NO toca currentPoints de hoy ni degrada el nivel
+    // 1) Caso A: Revocar tarea en ciclo cerrado (2026-08-25) eligiendo "Solo registro histórico" NO toca currentPoints de hoy ni degrada el nivel
     fireEvent.click(screen.getByTestId('cal-day-2026-08-25'));
     await waitFor(() => {
       expect(screen.getByText('2026-08-25 (Mateo)')).toBeInTheDocument();
     });
     const bedContainer = screen.getByText('Hacer la cama').closest('div[class*="rounded-squircle-sm"]');
     fireEvent.click(within(bedContainer).getByRole('button', { name: /Modificar Validación \/ Desmarcar/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Reportar Tarea Mal Realizada o Incompleta/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar Registro/i }));
 
     await waitFor(() => {
       const mateo = appContextValue.data.children.find(c => c.id === 'child-mateo');
@@ -384,6 +395,135 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
         tx => tx.type === 'retroactive_adjustment' && tx.date === todayStr && tx.points === 20
       );
       expect(justiceTx).toBeDefined();
+    });
+  });
+
+  it('Escenario 9: Revocación unificada en 4 opciones (Reparación elegible, Eliminar Cupón, Descuento con guarda cero negativo) [REQ-CAL-004]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      family: {
+        ...INITIAL_DATA.family,
+        pointsRule: 'daily_reset',
+        autoLiquidation: {
+          enabled: true,
+          rewardType: 'time_minutes',
+          rewardTitle: 'Tablet o TV',
+          pointsPerUnitBase: 20,
+          unitsPerBase: 20,
+          unitLabel: 'min',
+          conversionRate: 1
+        }
+      },
+      lastResetDate: todayStr,
+      transactions: [
+        {
+          id: 'tx-today-5',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          type: 'task_reward',
+          points: 5,
+          reason: 'Tarea pequeña de hoy',
+          date: todayStr,
+          timestamp: new Date().toISOString(),
+          actor: 'Papá',
+          isReversed: false
+        }
+      ],
+      coupons: [
+        {
+          id: 'cpn-test-active',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-1',
+          rewardTitle: '30 mins de Consola',
+          iconSvg: '🎮',
+          origin: 'redemption',
+          pointsSpent: 100,
+          status: 'active',
+          issuedAt: new Date().toISOString(),
+          issuedDate: '2026-08-25',
+          issuedBy: 'Papá'
+        }
+      ]
+    }));
+
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentCalendar();
+
+    // 1) Intentar descontar 20 pts cuando hoy solo tiene 5 pts -> BLOQUEADO (cero saldo negativo)
+    const failDeduct = appContextValue.revokeApprovedTask({
+      scope: 'history',
+      dateStr: '2026-08-25',
+      childId: 'child-mateo',
+      taskId: 'hist-1', // 20 pts
+      resolution: 'deduct_points'
+    });
+    expect(failDeduct.ok).toBe(false);
+    expect(failDeduct.error).toMatch(/saldo negativo/i);
+
+    // 2) Elegir Opción 1: Tarea de Reparación eligiendo OTRA tarea diferente (0 pts, obligatoria)
+    let repairRes;
+    act(() => {
+      repairRes = appContextValue.revokeApprovedTask({
+        scope: 'history',
+        dateStr: '2026-08-25',
+        childId: 'child-mateo',
+        taskId: 'hist-1',
+        resolution: 'repair_task',
+        repairTaskTitle: 'Limpiar estante de libros'
+      });
+    });
+    expect(repairRes.ok).toBe(true);
+
+    await waitFor(() => {
+      const repairTask = appContextValue.data.todayAssignments.find(
+        t => t.isRepairTask && t.title === 'Limpiar estante de libros'
+      );
+      expect(repairTask).toBeDefined();
+      expect(repairTask.points).toBe(0);
+      expect(repairTask.isMandatory).toBe(true);
+
+      const histTask = appContextValue.data.calendarHistory['2026-08-25']['child-mateo'].tasks.find(t => t.id === 'hist-1');
+      expect(histTask.status).toBe('incomplete_revoked');
+      expect(histTask.resolutionType).toBe('repair_task');
+    });
+
+    // 3) Elegir Opción 2: Eliminar cupón aún no utilizado sobre otra tarea aprobada ('hist-2' 10 pts)
+    let revokeCpnRes;
+    act(() => {
+      revokeCpnRes = appContextValue.revokeApprovedTask({
+        scope: 'history',
+        dateStr: '2026-08-25',
+        childId: 'child-mateo',
+        taskId: 'hist-2',
+        resolution: 'revoke_coupon',
+        couponIdToRevoke: 'cpn-test-active'
+      });
+    });
+    expect(revokeCpnRes.ok).toBe(true);
+
+    await waitFor(() => {
+      const cpn = appContextValue.data.coupons.find(c => c.id === 'cpn-test-active');
+      expect(cpn.status).toBe('revoked');
+      const histTask2 = appContextValue.data.calendarHistory['2026-08-25']['child-mateo'].tasks.find(t => t.id === 'hist-2');
+      expect(histTask2.status).toBe('incomplete_revoked');
+      expect(histTask2.resolutionType).toBe('revoke_coupon');
     });
   });
 });

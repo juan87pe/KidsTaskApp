@@ -82,11 +82,11 @@ Y se emite una transacción "retroactive_adjustment" por -15 puntos
 Y el balance neto del día se recalcula automáticamente.
 ```
 
-### Escenario: Compensación justa en revocación de días cerrados [REQ-CAL-004] (`TASK-CAL-02`)
+### Escenario: Revocación unificada en 4 opciones ante tarea mal realizada o incompleta y guarda cero saldo negativo [REQ-CAL-004]
 ```gherkin
-Dado que el hogar opera bajo "daily_reset"
-Y en un día pasado Mateo obtuvo 20 puntos por una tarea que luego caducaron a 0 sin haber sido canjeados
-Cuando el padre revoca retroactivamente dicha tarea
-Entonces la tarea histórica pasa a estado "uncompleted" y su netPoints se ajusta
-Pero el saldo de la jornada actual de Mateo permanece intacto sin deducción injusta.
+Dado que una tarea de 20 puntos fue aprobada y luego se descubre mal realizada o incompleta
+Cuando el padre abre el modal de revocación y Mateo solo tiene 5 puntos disponibles hoy
+Entonces la opción "Descontar 20 puntos del ciclo actual" queda bloqueada advirtiendo que generaría saldo negativo
+Y el padre puede elegir: (1) Tarea de reparación de 0 pts obligatoria (la misma u otra), (2) Eliminar un cupón activo aún no utilizado, o (4) Solo registro histórico sin penalización
+Y en todos los casos la tarea queda marcada permanentemente en historial como "incomplete_revoked" con resolución y tutor responsable.
 ```

@@ -5,8 +5,22 @@ import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 
 export const KidDashboard = () => {
-  const { data, activeChild, markTaskAsRequestedByKid, openParentGate, logoutToProfileSelect } = useApp();
+  const {
+    data,
+    activeChild,
+    getReservedPointsForChild,
+    getPendingMandatoryTasks,
+    markTaskAsRequestedByKid,
+    openParentGate,
+    logoutToProfileSelect
+  } = useApp();
   const [expandedNotes, setExpandedNotes] = useState({});
+
+  const reservedPoints = getReservedPointsForChild(activeChild.id);
+  const pendingMandatory = getPendingMandatoryTasks(activeChild.id);
+  const activeCouponsCount = (data.coupons || []).filter(
+    c => c.childId === activeChild.id && c.status === 'active'
+  ).length;
 
   const toggleNote = (taskId) => {
     setExpandedNotes(prev => ({ ...prev, [taskId]: !prev[taskId] }));
@@ -72,6 +86,20 @@ export const KidDashboard = () => {
             <p className="text-xs font-medium text-amber-800/80 mt-1">
               ¡Sigue completando tareas para canjear increíbles premios!
             </p>
+            {(reservedPoints > 0 || activeCouponsCount > 0) && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {reservedPoints > 0 && (
+                  <span className="text-[11px] font-bold bg-white/80 text-amber-900 px-2 py-0.5 rounded-full border border-amber-300">
+                    🔒 {reservedPoints} pts apartados en pedidos
+                  </span>
+                )}
+                {activeCouponsCount > 0 && (
+                  <span className="text-[11px] font-bold bg-purple-100 text-purple-900 px-2 py-0.5 rounded-full border border-purple-300">
+                    🎟️ {activeCouponsCount} cupón(es) ganado(s)
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="w-16 h-16 rounded-full bg-amber-400/20 border-2 border-amber-400 flex items-center justify-center text-4xl shadow-inner animate-subtle-bounce">
@@ -93,6 +121,13 @@ export const KidDashboard = () => {
           </div>
         </div>
       </GlassCard>
+
+      {/* Mandatory tasks reminder banner */}
+      {pendingMandatory.length > 0 && (
+        <div className="p-3 rounded-squircle-md bg-rose-50 border-2 border-rose-200 text-rose-900 text-xs font-bold">
+          📌 Tienes {pendingMandatory.length} tarea(s) obligatoria(s) pendiente(s). Complétalas para poder canjear premios hoy.
+        </div>
+      )}
 
       {/* Tasks Section Header */}
       <div className="flex items-center justify-between px-1">
@@ -150,10 +185,19 @@ export const KidDashboard = () => {
                       <h4 className={`font-bold text-base ${isApproved ? 'line-through text-slate-400' : 'text-[#1E3A5F]'}`}>
                         {task.title}
                       </h4>
-                      <div className="flex items-center gap-2 mt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                         <span className="inline-flex items-center gap-1 font-bold text-xs text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full">
                           ⭐ +{task.points} pts
                         </span>
+                        {task.isRepairTask ? (
+                          <span className="text-[10px] font-extrabold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full border border-rose-200">
+                            🛠️ Reparación Obligatoria
+                          </span>
+                        ) : task.isMandatory ? (
+                          <span className="text-[10px] font-extrabold text-amber-900 bg-amber-200/80 px-2 py-0.5 rounded-full">
+                            📌 Obligatoria
+                          </span>
+                        ) : null}
                         {task.note && (
                           <button
                             onClick={() => toggleNote(task.id)}

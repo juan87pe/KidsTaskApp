@@ -55,6 +55,7 @@ export const App = () => {
     activeChild,
     controlChild,
     data,
+    getUnreviewedPastTasks,
     logoutToProfileSelect,
     injectRoutine,
     assignMasterTaskToChild,
@@ -87,9 +88,11 @@ export const App = () => {
   const [isAddTutorOpen, setIsAddTutorOpen] = useState(false);
   const [isRewardEditorOpen, setIsRewardEditorOpen] = useState(false);
 
-  // Pending counts for badges
-  const pendingApprovalsCount = data.todayAssignments.filter(a => a.status === 'requested').length +
-    (data.pendingRedemptions || []).length;
+  // Pending counts for badges (hoy + canjes pendientes + aviso rápido de días anteriores)
+  const pendingApprovalsCount =
+    data.todayAssignments.filter(a => a.status === 'requested').length +
+    (data.pendingRedemptions || []).length +
+    getUnreviewedPastTasks().length;
 
   // Render Screen 14 (Welcome / Profile Select)
   if (activeRole === 'profile_select') {
