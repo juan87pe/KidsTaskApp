@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
@@ -12,6 +12,17 @@ export const TaskMasterModal = ({ isOpen, onClose, initialTask = null }) => {
   const [iconSvg, setIconSvg] = useState(initialTask?.iconSvg || '🎯');
   const [category, setCategory] = useState(initialTask?.category || 'Hogar');
   const [description, setDescription] = useState(initialTask?.description || '');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setTitle(initialTask?.title || '');
+    setDefaultPoints(initialTask?.defaultPoints ?? 20);
+    setIsMandatory(Boolean(initialTask?.isMandatory));
+    setDefaultApprovalMode(initialTask?.defaultApprovalMode || 'kid_request');
+    setIconSvg(initialTask?.iconSvg || '🎯');
+    setCategory(initialTask?.category || 'Hogar');
+    setDescription(initialTask?.description || '');
+  }, [isOpen, initialTask]);
 
   if (!isOpen) return null;
 

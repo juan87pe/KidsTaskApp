@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
@@ -12,6 +12,16 @@ export const RoutineMasterModal = ({ isOpen, onClose, initialRoutine = null }) =
   const [tasks, setTasks] = useState(initialRoutine?.tasks || []);
   const [newCustomTaskTitle, setNewCustomTaskTitle] = useState('');
   const [newCustomTaskPoints, setNewCustomTaskPoints] = useState(15);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setTitle(initialRoutine?.title || '');
+    setDescription(initialRoutine?.description || '');
+    setIcon(initialRoutine?.icon || '🌅');
+    setTasks(initialRoutine?.tasks ? initialRoutine.tasks.map(t => ({ ...t })) : []);
+    setNewCustomTaskTitle('');
+    setNewCustomTaskPoints(15);
+  }, [isOpen, initialRoutine]);
 
   if (!isOpen) return null;
 
@@ -66,7 +76,7 @@ export const RoutineMasterModal = ({ isOpen, onClose, initialRoutine = null }) =
       title: title.trim(),
       description: description.trim(),
       icon,
-      tasks
+      tasks: tasks.map((t, idx) => ({ ...t, orderIndex: idx + 1 }))
     });
 
     onClose();

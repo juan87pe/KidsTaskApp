@@ -8,6 +8,7 @@
 ## 1. Target Scope & File Boundary
 
 - **Modify:**
+  - `src/App.jsx`: Orquestación de creación y edición de tareas maestras y plantillas de rutinas desde `MasterLibrary.jsx`.
   - `src/components/Parent/MasterLibrary.jsx`: Pestañas "Banco de Tareas" y "Plantillas de Rutinas", visor interactivo de asignaciones.
   - `src/components/Parent/TaskMasterModal.jsx`: Modal CRUD de tareas maestras.
   - `src/components/Parent/RoutineMasterModal.jsx`: Constructor de rutinas con selección de tareas y orden secuencial.
@@ -31,9 +32,10 @@
 - [x] `TASK-LIB-08`: Desarrollar `InjectRoutineModal.jsx` y unificación de tareas de rutinas en catálogo general. (`[REQ-LIB-009]`, `[REQ-LIB-010]`)
 - [x] `TASK-LIB-09`: Integrar `shouldScheduleApplyOnDate` y expiración dinámica de pausas (`pausedUntil`) y omisiones (`skippedDate`). (`[REQ-LIB-005]`, `[REQ-LIB-008]`)
 - [x] `TASK-LIB-10`: Ampliar `src/test/features/03-master-library-and-routines.test.jsx` cubriendo `weekdays` en asignación y pausa. (`[REQ-LIB-005]`, `[REQ-LIB-008]`)
+- [x] `TASK-LIB-11`: Habilitar edición de tareas maestras y plantillas de rutinas desde `MasterLibrary.jsx` conectando `App.jsx`, sincronizando estado en `TaskMasterModal.jsx` y `RoutineMasterModal.jsx`, normalizando `orderIndex` en `saveMasterRoutine` y cubriendo ambos flujos en `03-master-library-and-routines.test.jsx` (`[REQ-LIB-002]`, `[REQ-LIB-003]`, `[REQ-LIB-004]`).
 
 ---
 
 ## 3. Test Plan
 
-- Ejecutar `npm.cmd test -- src/test/features/03-master-library-and-routines.test.jsx` verificando creación de tarea maestra, inyección de rutina con duplicados, programación `weekly` y `weekdays`, pausa/omisión contextual, expiración de pausas y unificación de catálogo.
+- Ejecutar `npm.cmd test -- src/test/features/03-master-library-and-routines.test.jsx` verificando creación y edición de tarea maestra, creación y edición de plantilla de rutina, inyección de rutina con duplicados, programación `weekly` y `weekdays`, pausa/omisión contextual, expiración de pausas y unificación de catálogo.

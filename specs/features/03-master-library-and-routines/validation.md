@@ -127,3 +127,21 @@ Entonces la tarea no figura como pausada
 Y queda habilitada para su ejecución automática en el día correspondiente.
 ```
 
+### Escenario: Edición de tarea maestra existente desde la Biblioteca Familiar [REQ-LIB-002]
+```gherkin
+Dado que un padre se encuentra en la pestaña "Banco de Tareas" de la Biblioteca Familiar
+Cuando pulsa el botón de edición sobre una tarea maestra existente
+Entonces se abre "TaskMasterModal" en modo edición ("✏️ Editar Tarea Maestra") precargado con los valores vigentes de la tarea
+Cuando el padre modifica el título y los puntos y pulsa "Guardar Tarea Maestra"
+Entonces la tarea maestra se actualiza en el catálogo familiar sin duplicarse.
+```
+
+### Escenario: Edición de plantilla de rutina existente desde la Biblioteca Familiar [REQ-LIB-003] [REQ-LIB-004]
+```gherkin
+Dado que un padre se encuentra en la pestaña "Plantillas de Rutinas" de la Biblioteca Familiar
+Cuando pulsa el botón de edición sobre una rutina existente
+Entonces se abre "RoutineMasterModal" en modo edición ("✏️ Editar Rutina") precargado con el título, icono, descripción y pasos actuales
+Cuando el padre modifica el título, reordena pasos o añade una tarea y pulsa "Guardar Rutina"
+Entonces la rutina se actualiza en sitio sin duplicarse y con su secuencia recalculada correlativamente (1, 2, 3, ...).
+```
+

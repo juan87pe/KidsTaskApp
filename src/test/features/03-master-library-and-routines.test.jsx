@@ -449,4 +449,98 @@ describe('Feature 03: Biblioteca Familiar y Rutinas (BDD Scenarios)', () => {
       expect(screen.getAllByText(/Lunes a Viernes/i).length).toBeGreaterThan(0);
     });
   });
+
+  it('Escenario 8: Edición de tarea maestra existente desde la Biblioteca Familiar [REQ-LIB-002]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('library');
+
+    const initialCountText = screen.getByRole('button', { name: /Banco de Tareas/i }).textContent;
+    const countMatch = initialCountText.match(/\((\d+)\)/);
+    const initialCount = countMatch ? Number(countMatch[1]) : 0;
+
+    const editBtn = screen.getByRole('button', { name: /Editar tarea Hacer la cama/i });
+    fireEvent.click(editBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('✏️ Editar Tarea Maestra')).toBeInTheDocument();
+    });
+
+    const titleInput = screen.getByDisplayValue('Hacer la cama');
+    fireEvent.change(titleInput, { target: { value: 'Hacer la cama perfecta' } });
+
+    const pointsInput = screen.getByDisplayValue('20');
+    fireEvent.change(pointsInput, { target: { value: '30' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Tarea Maestra/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('✏️ Editar Tarea Maestra')).not.toBeInTheDocument();
+      const updatedTitle = screen.getByText('Hacer la cama perfecta');
+      expect(updatedTitle).toBeInTheDocument();
+      const card = updatedTitle.closest('div[class*="border-2"]');
+      expect(within(card).getByText(/⭐ \+30 pts/i)).toBeInTheDocument();
+      expect(screen.queryByText('Hacer la cama')).not.toBeInTheDocument();
+    });
+
+    // No se debe duplicar la plantilla
+    expect(screen.getByRole('button', { name: new RegExp(`Banco de Tareas \\(${initialCount}\\)`, 'i') })).toBeInTheDocument();
+  });
+
+  it('Escenario 9: Edición de plantilla de rutina existente desde la Biblioteca Familiar [REQ-LIB-003] [REQ-LIB-004]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('library');
+
+    fireEvent.click(screen.getByRole('button', { name: /Plantillas de Rutinas/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Rutina Mañanera')).toBeInTheDocument();
+    });
+
+    const initialRoutineCountText = screen.getByRole('button', { name: /Plantillas de Rutinas/i }).textContent;
+    const routineMatch = initialRoutineCountText.match(/\((\d+)\)/);
+    const initialRoutineCount = routineMatch ? Number(routineMatch[1]) : 0;
+
+    const editRoutineBtn = screen.getByRole('button', { name: /Editar rutina Rutina Mañanera/i });
+    fireEvent.click(editRoutineBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('✏️ Editar Rutina')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Rutina Mañanera')).toBeInTheDocument();
+    });
+
+    const routineTitleInput = screen.getByDisplayValue('Rutina Mañanera');
+    fireEvent.change(routineTitleInput, { target: { value: 'Rutina Mañanera Pro' } });
+
+    const customTaskInput = screen.getByPlaceholderText(/Nueva tarea para esta rutina/i);
+    fireEvent.change(customTaskInput, { target: { value: 'Ordenar mochila' } });
+    fireEvent.click(screen.getByRole('button', { name: /Añadir$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Ordenar mochila')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Rutina/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('✏️ Editar Rutina')).not.toBeInTheDocument();
+      const updatedRoutineTitle = screen.getByText('Rutina Mañanera Pro');
+      expect(updatedRoutineTitle).toBeInTheDocument();
+      const routineCard = updatedRoutineTitle.closest('div[class*="border-2"]');
+      expect(within(routineCard).getByText('Ordenar mochila')).toBeInTheDocument();
+      expect(within(routineCard).getByText(/Secuencia de tareas/i)).toBeInTheDocument();
+    });
+
+    // No se debe duplicar la rutina
+    expect(screen.getByRole('button', { name: new RegExp(`Plantillas de Rutinas \\(${initialRoutineCount}\\)`, 'i') })).toBeInTheDocument();
+  });
 });

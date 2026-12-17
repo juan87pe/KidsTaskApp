@@ -72,7 +72,9 @@ export const App = () => {
   const [duplicateContext, setDuplicateContext] = useState({ childId: null, routineId: null, duplicates: [] });
 
   const [isTaskMasterOpen, setIsTaskMasterOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
   const [isRoutineMasterOpen, setIsRoutineMasterOpen] = useState(false);
+  const [editingRoutine, setEditingRoutine] = useState(null);
   const [isQuickTaskOpen, setIsQuickTaskOpen] = useState(false);
   const [quickTaskChildId, setQuickTaskChildId] = useState(null);
 
@@ -262,8 +264,22 @@ export const App = () => {
 
         {activeParentTab === 'library' && (
           <MasterLibrary
-            onOpenCreateTask={() => setIsTaskMasterOpen(true)}
-            onOpenCreateRoutine={() => setIsRoutineMasterOpen(true)}
+            onOpenCreateTask={() => {
+              setEditingTask(null);
+              setIsTaskMasterOpen(true);
+            }}
+            onEditTask={(task) => {
+              setEditingTask(task);
+              setIsTaskMasterOpen(true);
+            }}
+            onOpenCreateRoutine={() => {
+              setEditingRoutine(null);
+              setIsRoutineMasterOpen(true);
+            }}
+            onEditRoutine={(routine) => {
+              setEditingRoutine(routine);
+              setIsRoutineMasterOpen(true);
+            }}
             onAssignTaskToChild={(task) => {
               setAssignMasterTask(task);
               setAssignMasterChildId(controlChild.id);
@@ -421,12 +437,20 @@ export const App = () => {
 
       <TaskMasterModal
         isOpen={isTaskMasterOpen}
-        onClose={() => setIsTaskMasterOpen(false)}
+        onClose={() => {
+          setEditingTask(null);
+          setIsTaskMasterOpen(false);
+        }}
+        initialTask={editingTask}
       />
 
       <RoutineMasterModal
         isOpen={isRoutineMasterOpen}
-        onClose={() => setIsRoutineMasterOpen(false)}
+        onClose={() => {
+          setEditingRoutine(null);
+          setIsRoutineMasterOpen(false);
+        }}
+        initialRoutine={editingRoutine}
       />
 
       <QuickTaskModal

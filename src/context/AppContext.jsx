@@ -1083,7 +1083,7 @@ export const AppProvider = ({ children }) => {
             assignedChildren: []
           });
         }
-        return { ...rt, masterTaskId: mId, orderIndex: rt.orderIndex || idx + 1 };
+        return { ...rt, masterTaskId: mId, orderIndex: idx + 1 };
       });
 
       const updatedMasterTasks = [...prev.masterTasks, ...newMasterTasksToAdd];

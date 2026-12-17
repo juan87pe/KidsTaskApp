@@ -5,7 +5,7 @@ import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { UnassignOrPauseModal } from './UnassignOrPauseModal';
 
-export const MasterLibrary = ({ onOpenCreateTask, onOpenCreateRoutine, onAssignTaskToChild, onInjectRoutineToChild }) => {
+export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutine, onEditRoutine, onAssignTaskToChild, onInjectRoutineToChild }) => {
   const { data, deleteMasterTask, deleteMasterRoutine, unassignChildFromTask } = useApp();
   const [activeTab, setActiveTab] = useState('tasks'); // 'tasks' | 'routines'
   const [expandedTaskId, setExpandedTaskId] = useState(null);
@@ -169,6 +169,15 @@ export const MasterLibrary = ({ onOpenCreateTask, onOpenCreateRoutine, onAssignT
                     </ChunkyButton>
 
                     <button
+                      onClick={() => onEditTask?.(task)}
+                      className="p-2 rounded-squircle-sm text-slate-400 hover:text-sky-600 hover:bg-sky-50 transition"
+                      title="Editar tarea maestra"
+                      aria-label={`Editar tarea ${task.title}`}
+                    >
+                      <Edit2 size={16} />
+                    </button>
+
+                    <button
                       onClick={() => deleteMasterTask(task.id)}
                       className="p-2 rounded-squircle-sm text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
                       title="Eliminar de catálogo"
@@ -284,6 +293,15 @@ export const MasterLibrary = ({ onOpenCreateTask, onOpenCreateRoutine, onAssignT
                   >
                     🚀 Inyectar {routine.title}
                   </ChunkyButton>
+
+                  <button
+                    onClick={() => onEditRoutine?.(routine)}
+                    className="p-2 rounded-squircle-sm text-slate-400 hover:text-amber-700 hover:bg-amber-100 transition"
+                    title="Editar rutina"
+                    aria-label={`Editar rutina ${routine.title}`}
+                  >
+                    <Edit2 size={16} />
+                  </button>
 
                   <button
                     onClick={() => deleteMasterRoutine(routine.id)}
