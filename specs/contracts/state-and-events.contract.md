@@ -51,15 +51,21 @@ stateDiagram-v2
     RedemptionRequested --> CouponProportional: Padre deniega tras cierre de ciclo (convierte a cupón proporcional)
     
     CouponActive --> CouponUsed: Padre marca como utilizado (markCouponAsUsed)
+    CouponUsed --> CouponActive: Padre revierte uso (unmarkCouponAsUsed)
     CouponActive --> CouponRevoked: Padre elimina/anula cupón no usado (revokeCoupon)
     CouponActive --> Refunded: Padre reembolsa en Calendario (refundRedemption)
 ```
 
 ### Control Exclusivo Parental de Cupones:
-- `grantCouponToChild(childId, rewardId, reason)`: Solo padre; otorga un Cupón `active` del catálogo sin descontar puntos.
+- `grantCouponToChild(childId, rewardId, reason)`: Solo padre; otorga un Cupón `active` del catálogo sin descontar puntos (invocable desde cada tarjeta de recompensa vía `GrantCouponModal`).
 - `markCouponAsUsed(couponId)`: Solo padre; cambia `active -> used`.
-- `revokeCoupon(couponId, reason)`: Solo padre; cambia `active -> revoked` (solo si está `active`).
+- `unmarkCouponAsUsed(couponId)`: Solo padre; revierte `used -> active` limpiando `usedAt` y `usedBy` (sin alterar el ledger).
+- `revokeCoupon(couponId, reason, options = { refundPoints: false })`: Solo padre; cambia `active -> revoked` (solo si está `active`). Cuando `options.refundPoints === true` y `pointsSpent > 0`, emite una transacción `refund_reversal` acreditando `+pointsSpent` hoy y registra `refundedPoints`.
 - Los cupones son **100% inmunes** a `daily_reset` y `weekly_reset`.
+
+### Estrategia Híbrida de Confirmación y Deshacer:
+- `ConfirmActionModal`: confirmación explícita para acciones destructivas/sensibles (eliminar premio/tarea/rutina/hijo, eliminar cupón, rechazar canje, reembolsar canje, anular bono/sanción, quitar tarea programada).
+- `showToast({ message, variant, onUndo })` / `dismissToast()` (`ActionToast`, auto-cierre 6 s): retroalimentación rápida con `Deshacer` para acciones frecuentes reversibles (`approveTask`, `approveAllPendingTasks`, `rejectTask` vía `restoreTaskToRequested`, `markCouponAsUsed` vía `unmarkCouponAsUsed` y `grantCouponToChild` vía `revokeCoupon`).
 
 ### Edición de Premios (`saveReward`):
 - `saveReward(rewardData)`: Solo padre (`{ ok, error? }`). Actualiza en sitio cuando recibe `id` preservando campos de bloqueo (`isLocked`, `lockUntil`, `lockDuration`, `lockReason`).

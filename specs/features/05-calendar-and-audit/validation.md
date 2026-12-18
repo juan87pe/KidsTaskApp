@@ -109,3 +109,11 @@ Cuando se ejecuta "executeDailyReset" (o el catch-up automático al iniciar)
 Entonces la tarea aparece en "todayAssignments" con sus puntos, obligatoriedad y nota
 Y se retira de "scheduledTasks" para evitar duplicados.
 ```
+
+### Escenario: Historial de Sucesos unificado por niño dentro de Calendario con filtros [REQ-CAL-010]
+```gherkin
+Dado que el padre accede a "Calendario" y pulsa la pestaña "Historial de Sucesos"
+Entonces se muestra la línea de tiempo unificada del niño seleccionado incluyendo tareas, bonos, sanciones, canjes y cupones (emitidos, utilizados y eliminados)
+Cuando selecciona el filtro "Cupones"
+Entonces se muestran únicamente los eventos de cupones de ese niño.
+```

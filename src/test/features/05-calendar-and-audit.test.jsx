@@ -138,11 +138,15 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
       expect(screen.getByText(/30 mins de Consola/i)).toBeInTheDocument();
     });
 
-    // Cuando el padre pulsa "Anular y Reembolsar Canje (+100)"
+    // Cuando el padre pulsa "Anular y Reembolsar Canje (+100)" y confirma en el modal
     const refundBtn = screen.getByRole('button', {
       name: /Anular y Reembolsar Canje \(\+100\)/i
     });
     fireEvent.click(refundBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sí, reembolsar canje/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, reembolsar canje/i }));
 
     // Entonces el canje se marca como reembolsado y desaparece el botón de reembolso
     await waitFor(() => {
@@ -242,9 +246,13 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     expect(screen.getByText('Sanciones Disciplinarias en esta Fecha:')).toBeInTheDocument();
     expect(screen.getByText(/Discusión por control remoto/i)).toBeInTheDocument();
 
-    // Cuando el padre pulsa "Anular Sanción (+10)"
+    // Cuando el padre pulsa "Anular Sanción (+10)" y confirma en el modal
     const revertBtn = screen.getByRole('button', { name: /Anular Sanción \(\+10\)/i });
     fireEvent.click(revertBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sí, anular sanción/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, anular sanción/i }));
 
     // Entonces la sanción se marca como anulada con puntos devueltos
     await waitFor(() => {
@@ -602,8 +610,12 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
       expect(screen.getByTestId(`cal-day-${tomorrowStr}`)).toHaveTextContent('2 prog.');
     });
 
-    // 5) Quitar una tarea preprogramada
+    // 5) Quitar una tarea preprogramada (confirmando en modal)
     fireEvent.click(screen.getByRole('button', { name: /Quitar tarea programada Regar las plantas/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sí, quitar tarea/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, quitar tarea/i }));
     await waitFor(() => {
       expect(screen.getByTestId(`cal-day-${tomorrowStr}`)).toHaveTextContent('1 prog.');
     });
@@ -672,6 +684,58 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
       expect(
         appContextValue.data.scheduledTasks.some(st => st.id === 'sch-test-cartulina')
       ).toBe(false);
+    });
+  });
+
+  it('Escenario 12: Historial de Sucesos unificado por niño dentro de Calendario con filtros [REQ-CAL-010]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    const nowIso = new Date().toISOString();
+    const todayStr = nowIso.slice(0, 10);
+
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      coupons: [
+        {
+          id: 'cpn-hist-1',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-1',
+          rewardTitle: '30 mins de Consola',
+          iconSvg: '🎮',
+          origin: 'parent_gift',
+          pointsSpent: 0,
+          status: 'used',
+          issuedAt: nowIso,
+          issuedDate: todayStr,
+          issuedBy: 'Papá (Juan)',
+          usedAt: nowIso,
+          usedBy: 'Mamá (Elena)'
+        }
+      ]
+    }));
+
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentCalendar();
+
+    // Cambiar a la pestaña "📜 Historial de Sucesos"
+    fireEvent.click(screen.getByRole('button', { name: /Historial de Sucesos/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Línea de Tiempo Unificada/i)).toBeInTheDocument();
+      expect(screen.getByText(/Cupón emitido: 30 mins de Consola/i)).toBeInTheDocument();
+      expect(screen.getByText(/Cupón utilizado: 30 mins de Consola/i)).toBeInTheDocument();
+    });
+
+    // Filtrar solo "Cupones"
+    fireEvent.click(screen.getByRole('button', { name: /^Cupones$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Cupón utilizado: 30 mins de Consola/i)).toBeInTheDocument();
+      expect(screen.queryByText('Hacer la cama')).not.toBeInTheDocument();
     });
   });
 });

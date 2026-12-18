@@ -8,7 +8,7 @@
 ## 1. Target Scope & File Boundary
 
 - **Modify:**
-  - `src/components/Parent/QuickPointsModal.jsx`: Ajuste rápido Bono/Sanción.
+  - `src/components/Parent/QuickPointsModal.jsx`: Ajuste rápido Bono/Sanción (accesible desde `ParentDashboard.jsx` y `RewardManager.jsx`).
   - `src/components/Parent/HouseholdSettings.jsx`: Selector de política (`continuous`, `daily_reset`, `weekly_reset`).
   - `src/components/Parent/AutoLiquidationModal.jsx`: Configuración de auto-liquidación.
   - `src/context/AppContext.jsx`: `applyQuickPoints`, `updateFamilySettings`, `calculateLevel`, `executeDailyReset` (con `points_expiration`, paso de tareas no completadas a `'missed'`, idempotencia `tx-reset-${childId}-${closingDate}`, catch-up automático al montar y temporizador a las `23:59:59`).

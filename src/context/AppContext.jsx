@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { INITIAL_DATA } from '../data/initialData';
 import { generateSalt, hashPin, verifyPinHash } from '../utils/pinCrypto';
@@ -90,6 +90,39 @@ export const AppProvider = ({ children }) => {
   const [selectedCalendarDate, setSelectedCalendarDate] = useState('2026-08-25');
   const [activeChildControlId, setActiveChildControlId] = useState('child-mateo');
   const [pinLockout, setPinLockout] = useState(() => loadLockoutState());
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback(({ message, variant = 'info', onUndo = null, durationMs = 6000 }) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast({
+      id: `toast-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      message,
+      variant,
+      onUndo
+    });
+    if (durationMs > 0) {
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, durationMs);
+    }
+  }, []);
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
 
   // Reconcile children balances from transactions ledger (Hybrid Model E-5)
   const reconcileWithLedger = useCallback((nextState, todayStr = getTodayStr()) => {
@@ -529,6 +562,54 @@ export const AppProvider = ({ children }) => {
         asg.id === assignmentId ? { ...asg, status: 'pending' } : asg
       )
     }));
+  };
+
+  // Restore task back to 'requested' (used by Undo toast for approveTask / rejectTask / approveAll)
+  const restoreTaskToRequested = (assignmentIds) => {
+    if (activeRole !== 'parent') return;
+    const ids = Array.isArray(assignmentIds) ? assignmentIds : [assignmentIds];
+    const idSet = new Set(ids);
+
+    setData(prev => {
+      const todayStr = getTodayStr();
+      const compensatingTxs = [];
+
+      const updatedAssignments = prev.todayAssignments.map(asg => {
+        if (!idSet.has(asg.id)) return asg;
+        if (asg.status === 'approved') {
+          if ((asg.points || 0) > 0) {
+            compensatingTxs.push({
+              id: `tx-undo-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+              familyId: prev.family?.id || 'fam-1',
+              childId: asg.childId,
+              type: 'retroactive_adjustment',
+              points: -asg.points,
+              reason: `Deshacer aprobación de tarea: ${asg.title}`,
+              date: todayStr,
+              timestamp: new Date().toISOString(),
+              actor: activeTutor?.name || 'Papás',
+              isReversed: false,
+              sourceRefId: asg.id
+            });
+          }
+          return { ...asg, status: 'requested', approvedBy: null };
+        }
+        if (asg.status === 'pending') {
+          return { ...asg, status: 'requested' };
+        }
+        return asg;
+      });
+
+      if (compensatingTxs.length === 0) {
+        return { ...prev, todayAssignments: updatedAssignments };
+      }
+
+      return reconcileWithLedger({
+        ...prev,
+        todayAssignments: updatedAssignments,
+        transactions: [...(prev.transactions || []), ...compensatingTxs]
+      }, todayStr);
+    });
   };
 
   // Parent direct toggle (check/uncheck on ChildDailyControlView)
@@ -1450,27 +1531,77 @@ export const AppProvider = ({ children }) => {
     return { ok: true };
   };
 
-  const revokeCoupon = (couponId, reason = 'Eliminado por los padres') => {
+  const unmarkCouponAsUsed = (couponId) => {
     if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
-    const actorName = activeTutor?.name || 'Papás';
     let found = false;
     setData(prev => ({
       ...prev,
       coupons: (prev.coupons || []).map(c => {
-        if (c.id === couponId && c.status === 'active') {
+        if (c.id === couponId && c.status === 'used') {
           found = true;
-          return {
-            ...c,
-            status: 'revoked',
-            revokedAt: new Date().toISOString(),
-            revokedBy: actorName,
-            revocationReason: reason
-          };
+          return { ...c, status: 'active', usedAt: null, usedBy: null };
         }
         return c;
       })
     }));
     return { ok: found };
+  };
+
+  const revokeCoupon = (couponId, reason = 'Eliminado por los padres', options = {}) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const shouldRefund = Boolean(options?.refundPoints);
+    const actorName = activeTutor?.name || 'Papás';
+    let found = false;
+    let refundedAmount = 0;
+
+    setData(prev => {
+      const todayStr = getTodayStr();
+      let refundTx = null;
+
+      const updatedCoupons = (prev.coupons || []).map(c => {
+        if (c.id === couponId && c.status === 'active') {
+          found = true;
+          const spent = Number(c.pointsSpent) || 0;
+          if (shouldRefund && spent > 0) {
+            refundedAmount = spent;
+            refundTx = {
+              id: `tx-cpn-ref-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+              familyId: prev.family?.id || 'fam-1',
+              childId: c.childId,
+              type: 'refund_reversal',
+              points: spent,
+              reason: `Reembolso por cupón eliminado: ${c.rewardTitle}`,
+              date: todayStr,
+              timestamp: new Date().toISOString(),
+              actor: actorName,
+              isReversed: false,
+              sourceRefId: c.id
+            };
+          }
+          return {
+            ...c,
+            status: 'revoked',
+            revokedAt: new Date().toISOString(),
+            revokedBy: actorName,
+            revocationReason: reason,
+            refundedPoints: refundTx ? spent : 0
+          };
+        }
+        return c;
+      });
+
+      if (refundTx) {
+        return reconcileWithLedger({
+          ...prev,
+          coupons: updatedCoupons,
+          transactions: [...(prev.transactions || []), refundTx]
+        }, todayStr);
+      }
+
+      return { ...prev, coupons: updatedCoupons };
+    });
+
+    return { ok: found, refundedPoints: refundedAmount };
   };
 
   const saveReward = (rewardData) => {
@@ -2770,6 +2901,7 @@ export const AppProvider = ({ children }) => {
         markTaskAsRequestedByKid,
         approveTask,
         rejectTask,
+        restoreTaskToRequested,
         toggleTaskDirectly,
         approveAllPendingTasks,
         moveTaskOrder,
@@ -2794,7 +2926,11 @@ export const AppProvider = ({ children }) => {
         denyRedemption,
         grantCouponToChild,
         markCouponAsUsed,
+        unmarkCouponAsUsed,
         revokeCoupon,
+        toast,
+        showToast,
+        dismissToast,
         saveReward,
         deleteReward,
         toggleRewardLock,

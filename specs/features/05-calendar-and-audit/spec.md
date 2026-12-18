@@ -59,3 +59,7 @@
   3. Acciones para preprogramar una tarea puntual (`QuickTaskModal`), una tarea de la Biblioteca (sin alterar sus reglas recurrentes) o una plantilla completa de Rutina.
 - **CUANDO** el sistema ejecute el cierre/cambio de jornada (`executeDailyReset`) hacia `nextTodayStr`, deberá materializar en `todayAssignments` todas las tareas de `scheduledTasks` cuya fecha coincida con `nextTodayStr` y retirarlas de `scheduledTasks` para evitar duplicados.
 - **SI** se invoca `scheduleTaskForDate` con una fecha pasada (`< hoy`), **ENTONCES** el sistema deberá rechazar la operación con un mensaje de error.
+
+### [REQ-CAL-010] Historial de Sucesos Unificado por Niño
+- **Universal:** La vista `Calendario` del Modo Padres deberá incluir un selector superior **`📅 Calendario` | `📜 Historial de Sucesos`** que permita consultar una línea de tiempo cronológica unificada para el hijo seleccionado combinando **Tareas** (históricas y del día actual), **Bonos**, **Sanciones**, **Canjes/Reembolsos** y **Cupones** (emitidos, utilizados y eliminados), con filtros por categoría.
+- **Universal:** Las acciones destructivas o sensibles en el calendario (anular/reembolsar canje, anular bono, anular sanción y quitar tarea programada) deberán solicitar confirmación explícita en `ConfirmActionModal` antes de ejecutarse.

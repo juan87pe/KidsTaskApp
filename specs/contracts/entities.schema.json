@@ -292,6 +292,7 @@
         "revokedAt": { "type": ["string", "null"] },
         "revokedBy": { "type": ["string", "null"] },
         "revocationReason": { "type": ["string", "null"] },
+        "refundedPoints": { "type": "integer", "minimum": 0 },
         "sourceRefId": { "type": ["string", "null"] }
       }
     },

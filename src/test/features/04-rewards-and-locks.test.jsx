@@ -673,4 +673,190 @@ describe('Feature 04: Premios, Costos y Bloqueos Temporales (BDD Scenarios)', ()
     expect(blockedRes.ok).toBe(false);
     expect(blockedRes.error).toMatch(/premio proporcional obligatorio/i);
   });
+
+  it('Escenario 10: Dar Cupón desde cada recompensa, sin formulario redundante ni Historial de Cupones en Premios, y toast Deshacer [REQ-REW-009]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('rewards');
+
+    // Ya no debe existir el formulario inline "Otorgar Cupón Directo" ni "Historial de Cupones"
+    expect(screen.queryByText(/Otorgar Cupón Directo/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Historial de Cupones/i)).not.toBeInTheDocument();
+
+    // Pulsar "Dar Cupón" en "30 mins de Consola"
+    fireEvent.click(screen.getByRole('button', { name: /Dar cupón 30 mins de Consola/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Asignar como Cupón/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar y Dar Cupón/i }));
+
+    await waitFor(() => {
+      expect(appContextValue.data.coupons.length).toBe(1);
+      expect(screen.getByText(/entregado a Mateo/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Deshacer/i })).toBeInTheDocument();
+    });
+
+    // Probar Deshacer en el toast
+    fireEvent.click(screen.getByRole('button', { name: /Deshacer/i }));
+    await waitFor(() => {
+      const cpn = appContextValue.data.coupons[0];
+      expect(cpn.status).toBe('revoked');
+    });
+  });
+
+  it('Escenario 11: Marcar cupón como utilizado mantiene la tarjeta en verde y muestra Revertir [REQ-REW-009]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    const nowIso = new Date().toISOString();
+    const todayStr = nowIso.slice(0, 10);
+
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      coupons: [
+        {
+          id: 'cpn-use-1',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-2',
+          rewardTitle: 'Elegir el postre del domingo',
+          iconSvg: '🍦',
+          origin: 'parent_gift',
+          pointsSpent: 0,
+          status: 'active',
+          issuedAt: nowIso,
+          issuedDate: todayStr,
+          issuedBy: 'Papá (Juan)'
+        }
+      ]
+    }));
+
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('rewards');
+
+    const card = screen.getByTestId('coupon-card-cpn-use-1');
+    expect(within(card).getByRole('button', { name: /Marcar Utilizado/i })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /Eliminar Cupón/i })).toBeInTheDocument();
+
+    fireEvent.click(within(card).getByRole('button', { name: /Marcar Utilizado/i }));
+
+    await waitFor(() => {
+      expect(card).toHaveClass('bg-emerald-50/90');
+      expect(within(card).queryByRole('button', { name: /Eliminar Cupón/i })).not.toBeInTheDocument();
+      expect(within(card).getByRole('button', { name: /Revertir/i })).toBeInTheDocument();
+      expect(appContextValue.data.coupons[0].status).toBe('used');
+    });
+
+    // Pulsar Revertir devuelve el cupón a activo
+    fireEvent.click(within(card).getByRole('button', { name: /Revertir/i }));
+    await waitFor(() => {
+      expect(appContextValue.data.coupons[0].status).toBe('active');
+      expect(within(card).getByRole('button', { name: /Marcar Utilizado/i })).toBeInTheDocument();
+    });
+  });
+
+  it('Escenario 12: Eliminar cupón con costo pregunta explícitamente si reembolsar puntos [REQ-REW-009]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    const nowIso = new Date().toISOString();
+    const todayStr = nowIso.slice(0, 10);
+
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      coupons: [
+        {
+          id: 'cpn-paid-1',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-2',
+          rewardTitle: 'Elegir el postre del domingo',
+          iconSvg: '🍦',
+          origin: 'redemption',
+          pointsSpent: 80,
+          status: 'active',
+          issuedAt: nowIso,
+          issuedDate: todayStr,
+          issuedBy: 'Papá (Juan)'
+        }
+      ]
+    }));
+
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('rewards');
+    const beforePoints = appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints;
+
+    const card = screen.getByTestId('coupon-card-cpn-paid-1');
+    fireEvent.click(within(card).getByRole('button', { name: /Eliminar Cupón/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Eliminar sin reembolsar/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Eliminar y devolver \+80 pts/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Eliminar y devolver \+80 pts/i }));
+
+    await waitFor(() => {
+      const cpn = appContextValue.data.coupons.find(c => c.id === 'cpn-paid-1');
+      expect(cpn.status).toBe('revoked');
+      expect(cpn.refundedPoints).toBe(80);
+      const afterPoints = appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints;
+      expect(afterPoints).toBe(beforePoints + 80);
+    });
+  });
+
+  it('Escenario 13: Accesos rápidos compactos Dar Bono y Sanción en Premios reutilizan QuickPointsModal [REQ-GAM-001] [REQ-GAM-002]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('rewards');
+
+    // Abrir QuickPointsModal en modo Bono desde Premios
+    fireEvent.click(screen.getByRole('button', { name: /Dar Bono \(puntos\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Otorgar Bono Rápido/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Cancelar/i }));
+
+    // Abrir QuickPointsModal en modo Sanción desde Premios
+    fireEvent.click(screen.getByRole('button', { name: /Sanción \(puntos\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Aplicar Sanción de Puntos/i)).toBeInTheDocument();
+    });
+  });
 });

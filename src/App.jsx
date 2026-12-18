@@ -29,6 +29,7 @@ import { AssignMasterTaskModal } from './components/Parent/AssignMasterTaskModal
 import { AddChildModal } from './components/Parent/AddChildModal';
 import { AddTutorModal } from './components/Parent/AddTutorModal';
 import { RewardEditorModal } from './components/Parent/RewardEditorModal';
+import { ActionToast } from './components/Common/ActionToast';
 
 // Icons
 import {
@@ -310,6 +311,10 @@ export const App = () => {
               setLockTargetReward(reward);
               setIsRewardLockOpen(true);
             }}
+            onOpenQuickPoints={(isBonus) => {
+              setQuickPointsIsBonus(isBonus);
+              setIsQuickPointsOpen(true);
+            }}
           />
         )}
 
@@ -514,6 +519,8 @@ export const App = () => {
         }}
         initialReward={editingReward}
       />
+
+      <ActionToast />
 
     </div>
   );

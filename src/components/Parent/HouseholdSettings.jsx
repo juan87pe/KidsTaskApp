@@ -4,6 +4,7 @@ import { Users, Shield, Key, Plus, Trash2, Edit2, RotateCcw, Check, Sparkles, Fi
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { AutoLiquidationModal } from './AutoLiquidationModal';
+import { ConfirmActionModal } from '../Common/ConfirmActionModal';
 
 export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
   const {
@@ -16,6 +17,8 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
   } = useApp();
 
   const [pinInput, setPinInput] = useState('');
+  const [confirmDeleteChild, setConfirmDeleteChild] = useState(null);
+  const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [pinSavedMessage, setPinSavedMessage] = useState(false);
   const [biometricStatus, setBiometricStatus] = useState('');
   const [isAutoLiqModalOpen, setIsAutoLiqModalOpen] = useState(false);
@@ -130,7 +133,7 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
 
               <button
                 disabled={data.children.length <= 1}
-                onClick={() => deleteChild(child.id)}
+                onClick={() => setConfirmDeleteChild(child)}
                 className={`p-2 rounded text-slate-400 hover:text-rose-600 transition ${
                   data.children.length <= 1 ? 'opacity-30 cursor-not-allowed' : ''
                 }`}
@@ -349,16 +352,42 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
       {/* 5. Peligro: Reiniciar Datos Demo */}
       <div className="pt-2 text-center">
         <button
-          onClick={() => {
-            if (window.confirm('¿Deseas restablecer todos los datos al estado inicial de demostración?')) {
-              resetAllData();
-            }
-          }}
+          onClick={() => setConfirmResetAll(true)}
           className="text-xs font-bold text-slate-400 hover:text-rose-600 flex items-center justify-center gap-1 mx-auto transition"
         >
           <RotateCcw size={13} /> Restablecer datos de prueba iniciales
         </button>
       </div>
+
+      <ConfirmActionModal
+        isOpen={Boolean(confirmDeleteChild)}
+        onClose={() => setConfirmDeleteChild(null)}
+        title="⚠️ ¿Eliminar perfil de hijo?"
+        description={
+          confirmDeleteChild
+            ? `Se eliminará el perfil de "${confirmDeleteChild.name}" y sus asignaciones del hogar.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar perfil"
+        confirmVariant="coral"
+        onConfirm={() => {
+          if (confirmDeleteChild) deleteChild(confirmDeleteChild.id);
+          setConfirmDeleteChild(null);
+        }}
+      />
+
+      <ConfirmActionModal
+        isOpen={confirmResetAll}
+        onClose={() => setConfirmResetAll(false)}
+        title="⚠️ ¿Restablecer todos los datos?"
+        description="Se volverán a cargar los datos iniciales de demostración y se perderán los cambios locales actuales."
+        confirmLabel="Sí, restablecer todo"
+        confirmVariant="coral"
+        onConfirm={() => {
+          resetAllData();
+          setConfirmResetAll(false);
+        }}
+      />
 
     </div>
   );

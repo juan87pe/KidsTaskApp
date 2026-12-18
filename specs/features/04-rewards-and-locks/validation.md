@@ -87,3 +87,39 @@ Cuando el padre edita su título y razón proporcional en "saveReward"
 Entonces "family.autoLiquidation" se actualiza con el nuevo título y razón
 Y si intenta desactivar "isProportional" mientras sigue activo en el cierre, el sistema rechaza el cambio con mensaje explicativo.
 ```
+
+### Escenario: Dar Cupón desde cada tarjeta de recompensa y toast Deshacer [REQ-REW-009]
+```gherkin
+Dado que el padre visualiza la sección "Premios"
+Entonces no aparecen el formulario inline "Otorgar Cupón Directo" ni la sección "Historial de Cupones"
+Cuando pulsa "Dar Cupón" en la tarjeta "30 mins de Consola" y confirma en "GrantCouponModal"
+Entonces se crea un cupón activo para Mateo y se muestra un toast con botón "Deshacer"
+Y si pulsa "Deshacer", el cupón se anula inmediatamente.
+```
+
+### Escenario: Marcar cupón como utilizado mantiene la tarjeta en verde y permite Revertir [REQ-REW-009]
+```gherkin
+Dado que existe un cupón activo en la Cartera de Cupones
+Cuando el padre pulsa "Marcar Utilizado"
+Entonces la tarjeta permanece visible en color verde suave sin botón "Eliminar Cupón" y muestra el botón "Revertir"
+Cuando pulsa "Revertir"
+Entonces el cupón vuelve al estado "active".
+```
+
+### Escenario: Confirmación explícita con elección de reembolso al eliminar un cupón con costo [REQ-REW-009]
+```gherkin
+Dado que existe un cupón activo cuyo "pointsSpent" es 80
+Cuando el padre pulsa "Eliminar Cupón"
+Entonces se abre un modal de confirmación ofreciendo "Eliminar sin reembolsar" y "Eliminar y devolver +80 pts"
+Cuando elige "Eliminar y devolver +80 pts"
+Entonces el cupón pasa a "revoked" con "refundedPoints: 80" y se acredita una transacción "refund_reversal" de +80 puntos hoy.
+```
+
+### Escenario: Accesos rápidos compactos Dar Bono y Sanción en Premios [REQ-GAM-001] [REQ-GAM-002]
+```gherkin
+Dado que el padre se encuentra en la sección "Premios"
+Cuando pulsa "Dar Bono (puntos)"
+Entonces se abre "QuickPointsModal" en modo "Otorgar Bono Rápido"
+Cuando cierra y pulsa "Sanción (puntos)"
+Entonces se abre "QuickPointsModal" en modo "Aplicar Sanción de Puntos".
+```

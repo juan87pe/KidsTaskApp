@@ -5,6 +5,8 @@ import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { RevokeTaskModal } from '../Common/RevokeTaskModal';
 import { QuickTaskModal } from '../Parent/QuickTaskModal';
+import { ConfirmActionModal } from '../Common/ConfirmActionModal';
+import { ChildEventHistory } from './ChildEventHistory';
 
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -43,6 +45,8 @@ export const ParentCalendarAudit = () => {
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [quickPickerMode, setQuickPickerMode] = useState(null); // null | 'library' | 'routine'
   const [scheduleFeedback, setScheduleFeedback] = useState('');
+  const [viewMode, setViewMode] = useState('calendar'); // 'calendar' | 'history'
+  const [confirmAction, setConfirmAction] = useState(null);
   const detailRef = useRef(null);
 
   const handleSelectDate = (dateStr) => {
@@ -186,6 +190,36 @@ export const ParentCalendarAudit = () => {
         </div>
       </div>
 
+      {/* Selector de vista: Calendario vs Historial de Sucesos */}
+      <div className="flex bg-slate-200/70 p-1.5 rounded-squircle-md border border-slate-300 max-w-md mx-auto">
+        <button
+          type="button"
+          onClick={() => setViewMode('calendar')}
+          className={`flex-1 py-2 rounded-squircle-sm text-xs font-extrabold transition ${
+            viewMode === 'calendar'
+              ? 'bg-[#1E3A5F] text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          📅 Calendario
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('history')}
+          className={`flex-1 py-2 rounded-squircle-sm text-xs font-extrabold transition ${
+            viewMode === 'history'
+              ? 'bg-[#1E3A5F] text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          📜 Historial de Sucesos
+        </button>
+      </div>
+
+      {viewMode === 'history' ? (
+        <ChildEventHistory childId={targetChild.id} />
+      ) : (
+        <>
       {/* Mini-Calendario con Mapa de Calor Tetracolor y Navegación Mensual */}
       <GlassCard className="p-4 border-2 border-slate-200">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs font-bold text-slate-600">
@@ -490,7 +524,14 @@ export const ParentCalendarAudit = () => {
 
                       <button
                         type="button"
-                        onClick={() => removeScheduledTask(st.id)}
+                        onClick={() =>
+                          setConfirmAction({
+                            title: '🗑️ ¿Quitar tarea programada?',
+                            description: `Se quitará "${st.title}" programada para el ${selectedDate}.`,
+                            confirmLabel: 'Sí, quitar tarea',
+                            onConfirm: () => removeScheduledTask(st.id)
+                          })
+                        }
                         className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
                         title="Quitar tarea programada"
                         aria-label={`Quitar tarea programada ${st.title}`}
@@ -714,7 +755,15 @@ export const ParentCalendarAudit = () => {
                         </span>
                       ) : (
                         <button
-                          onClick={() => revertPastBonusOrPenalty(selectedDate, targetChild.id, b.id, 'bonus')}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: '↩️ ¿Anular este bono?',
+                              description: `Se anulará el bono "${b.reason || 'Bono especial'}" y se ajustarán -${b.points} pts en el historial.`,
+                              confirmLabel: 'Sí, anular bono',
+                              confirmVariant: 'gold',
+                              onConfirm: () => revertPastBonusOrPenalty(selectedDate, targetChild.id, b.id, 'bonus')
+                            })
+                          }
                           className="px-3 py-1.5 rounded-squircle-sm bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
                         >
                           <RotateCcw size={13} />
@@ -753,7 +802,15 @@ export const ParentCalendarAudit = () => {
                         </span>
                       ) : (
                         <button
-                          onClick={() => revertPastBonusOrPenalty(selectedDate, targetChild.id, p.id, 'penalty')}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: '↩️ ¿Anular esta sanción?',
+                              description: `Se anulará la sanción "${p.reason || 'Sanción disciplinaria'}" y se devolverán +${Math.abs(p.points)} pts.`,
+                              confirmLabel: 'Sí, anular sanción',
+                              confirmVariant: 'green',
+                              onConfirm: () => revertPastBonusOrPenalty(selectedDate, targetChild.id, p.id, 'penalty')
+                            })
+                          }
                           className="px-3 py-1.5 rounded-squircle-sm bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
                         >
                           <RotateCcw size={13} />
@@ -792,7 +849,15 @@ export const ParentCalendarAudit = () => {
                         </span>
                       ) : (
                         <button
-                          onClick={() => refundPastRedemption(selectedDate, targetChild.id, red.id)}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: '↩️ ¿Anular y reembolsar canje?',
+                              description: `Se marcará como reembolsado el canje "${red.rewardTitle}" y se devolverán +${red.pointsCost} pts.`,
+                              confirmLabel: 'Sí, reembolsar canje',
+                              confirmVariant: 'green',
+                              onConfirm: () => refundPastRedemption(selectedDate, targetChild.id, red.id)
+                            })
+                          }
                           className="px-3 py-1.5 rounded-squircle-sm bg-white border border-purple-300 text-purple-800 hover:bg-purple-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
                         >
                           <RotateCcw size={13} />
@@ -808,6 +873,19 @@ export const ParentCalendarAudit = () => {
 
         </GlassCard>
       </div>
+        </>
+      )}
+
+      {/* Modal de confirmación para acciones sensibles/destructivas */}
+      <ConfirmActionModal
+        isOpen={Boolean(confirmAction)}
+        onClose={() => setConfirmAction(null)}
+        title={confirmAction?.title}
+        description={confirmAction?.description}
+        confirmLabel={confirmAction?.confirmLabel}
+        confirmVariant={confirmAction?.confirmVariant || 'coral'}
+        onConfirm={confirmAction?.onConfirm}
+      />
 
       {/* Modal unificado de 4 opciones ante tarea mal realizada / incompleta */}
       <RevokeTaskModal

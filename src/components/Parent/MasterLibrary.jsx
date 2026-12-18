@@ -4,11 +4,13 @@ import { BookOpen, Plus, Zap, Trash2, Edit2, CheckCircle2, ChevronRight, Calenda
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { UnassignOrPauseModal } from './UnassignOrPauseModal';
+import { ConfirmActionModal } from '../Common/ConfirmActionModal';
 
 export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutine, onEditRoutine, onAssignTaskToChild, onInjectRoutineToChild }) => {
   const { data, deleteMasterTask, deleteMasterRoutine, unassignChildFromTask } = useApp();
   const [activeTab, setActiveTab] = useState('tasks'); // 'tasks' | 'routines'
   const [expandedTaskId, setExpandedTaskId] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null); // { type: 'task' | 'routine', item }
   const [unassignModalState, setUnassignModalState] = useState({
     isOpen: false,
     task: null,
@@ -178,7 +180,7 @@ export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutin
                     </button>
 
                     <button
-                      onClick={() => deleteMasterTask(task.id)}
+                      onClick={() => setConfirmDelete({ type: 'task', item: task })}
                       className="p-2 rounded-squircle-sm text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
                       title="Eliminar de catálogo"
                     >
@@ -304,7 +306,7 @@ export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutin
                   </button>
 
                   <button
-                    onClick={() => deleteMasterRoutine(routine.id)}
+                    onClick={() => setConfirmDelete({ type: 'routine', item: routine })}
                     className="p-2 rounded-squircle-sm text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
                     title="Eliminar rutina"
                   >
@@ -342,6 +344,24 @@ export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutin
         child={unassignModalState.child}
         assignment={unassignModalState.assignment}
         onConfirm={handleConfirmUnassign}
+      />
+
+      <ConfirmActionModal
+        isOpen={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        title={confirmDelete?.type === 'routine' ? '🗑️ ¿Eliminar plantilla de rutina?' : '🗑️ ¿Eliminar tarea maestra?'}
+        description={
+          confirmDelete
+            ? `Se eliminará "${confirmDelete.item.title}" del catálogo familiar. Las tareas ya completadas en el historial permanecerán intactas.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar"
+        confirmVariant="coral"
+        onConfirm={() => {
+          if (confirmDelete?.type === 'task') deleteMasterTask(confirmDelete.item.id);
+          if (confirmDelete?.type === 'routine') deleteMasterRoutine(confirmDelete.item.id);
+          setConfirmDelete(null);
+        }}
       />
 
     </div>

@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { CheckCircle2, XCircle, Clock, Gift, CheckCheck, BellRing } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { ConfirmActionModal } from '../Common/ConfirmActionModal';
 
 export const ApprovalsHub = () => {
   const {
@@ -10,16 +11,48 @@ export const ApprovalsHub = () => {
     getUnreviewedPastTasks,
     approveTask,
     rejectTask,
+    restoreTaskToRequested,
     approveAllPendingTasks,
     approveUnreviewedPastTask,
     rejectUnreviewedPastTask,
     authorizeRedemption,
-    denyRedemption
+    denyRedemption,
+    showToast
   } = useApp();
+
+  const [confirmDenyRedemption, setConfirmDenyRedemption] = useState(null);
 
   const pendingTasks = data.todayAssignments.filter(a => a.status === 'requested');
   const pendingRedemptions = data.pendingRedemptions || [];
   const unreviewedPastTasks = getUnreviewedPastTasks();
+
+  const handleApproveTask = (task) => {
+    approveTask(task.id);
+    showToast?.({
+      message: `Tarea "${task.title}" aprobada (+${task.points} pts).`,
+      variant: 'success',
+      onUndo: () => restoreTaskToRequested(task.id)
+    });
+  };
+
+  const handleRejectTask = (task) => {
+    rejectTask(task.id);
+    showToast?.({
+      message: `Solicitud de "${task.title}" devuelta a pendiente.`,
+      variant: 'warning',
+      onUndo: () => restoreTaskToRequested(task.id)
+    });
+  };
+
+  const handleApproveAll = () => {
+    const ids = pendingTasks.map(t => t.id);
+    approveAllPendingTasks();
+    showToast?.({
+      message: `${ids.length} tarea(s) aprobadas.`,
+      variant: 'success',
+      onUndo: () => restoreTaskToRequested(ids)
+    });
+  };
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto pb-24 select-none">
@@ -39,7 +72,7 @@ export const ApprovalsHub = () => {
           <ChunkyButton
             variant="green"
             size="sm"
-            onClick={approveAllPendingTasks}
+            onClick={handleApproveAll}
             className="text-xs font-bold whitespace-nowrap"
           >
             <CheckCheck size={16} /> Aprobar Todas ({pendingTasks.length}) 🚀
@@ -172,14 +205,14 @@ export const ApprovalsHub = () => {
                   {/* Actions */}
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => approveTask(task.id)}
+                      onClick={() => handleApproveTask(task)}
                       className="px-3.5 py-2 rounded-squircle-sm bg-emerald-500 text-white font-bold text-xs shadow-chunky-green hover:bg-emerald-600 active:translate-y-0.5 transition flex items-center gap-1"
                     >
                       <CheckCircle2 size={15} />
                       <span>Aprobar (+{task.points})</span>
                     </button>
                     <button
-                      onClick={() => rejectTask(task.id)}
+                      onClick={() => handleRejectTask(task)}
                       className="p-2 rounded-squircle-sm bg-rose-100 text-rose-700 hover:bg-rose-200 transition"
                       title="Rechazar"
                     >
@@ -267,7 +300,7 @@ export const ApprovalsHub = () => {
                       <span>Autorizar Canje 🎁</span>
                     </button>
                     <button
-                      onClick={() => denyRedemption(red.id)}
+                      onClick={() => setConfirmDenyRedemption(red)}
                       className="p-2 rounded-squircle-sm bg-slate-200 text-slate-600 hover:bg-slate-300 transition"
                       title={isReservedFromPrevCycle ? 'Rechazar (convertirá puntos apartados a cupón proporcional)' : 'Posponer / Denegar'}
                     >
@@ -280,6 +313,25 @@ export const ApprovalsHub = () => {
           </div>
         )}
       </div>
+
+      <ConfirmActionModal
+        isOpen={Boolean(confirmDenyRedemption)}
+        onClose={() => setConfirmDenyRedemption(null)}
+        title="🎁 ¿Rechazar solicitud de canje?"
+        description={
+          confirmDenyRedemption
+            ? confirmDenyRedemption.reservedFromClosedCycle
+              ? `El canje "${confirmDenyRedemption.rewardTitle}" pertenece a un ciclo cerrado. Al rechazarlo, sus ${confirmDenyRedemption.pointsCost} pts apartados se convertirán automáticamente en un cupón proporcional.`
+              : `Se rechazará la solicitud de "${confirmDenyRedemption.rewardTitle}" y se liberarán los ${confirmDenyRedemption.pointsCost} pts apartados del niño.`
+            : ''
+        }
+        confirmLabel="Sí, rechazar canje"
+        confirmVariant="coral"
+        onConfirm={() => {
+          if (confirmDenyRedemption) denyRedemption(confirmDenyRedemption.id);
+          setConfirmDenyRedemption(null);
+        }}
+      />
 
     </div>
   );
