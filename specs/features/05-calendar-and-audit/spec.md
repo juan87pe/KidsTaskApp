@@ -8,11 +8,12 @@
 ## 1. Requerimientos Funcionales en Sintaxis EARS
 
 ### [REQ-CAL-001] Navegación de Calendario y Mapa de Calor
-- **Universal:** El sistema deberá proveer un calendario interactivo que clasifique cada día según su estado de cumplimiento:
+- **Universal:** El sistema deberá proveer un calendario interactivo con acceso directo `📍 Ir a Hoy` que clasifique cada día según su estado de cumplimiento o programación:
   - 🟢 **Verde:** 100% de tareas completadas y aprobadas.
   - 🟡 **Amarillo:** Cumplimiento parcial (al menos una tarea completada, con pendientes).
   - 🔴 **Rojo:** Sanciones aplicadas o tareas omitidas/no realizadas.
-  - ⚪ **Gris:** Días sin tareas asignadas o fechas futuras.
+  - 📅 **Azul/Índigo:** Fecha futura con tareas preprogramadas (`N prog.`).
+  - ⚪ **Gris:** Días sin tareas asignadas o fechas futuras sin programación adicional.
 
 ### [REQ-CAL-002] Resumen de Balance Diario
 - **CUANDO** un padre seleccione una fecha en el calendario, el sistema deberá calcular y presentar el resumen financiero neto del día: puntos ganados, penalizaciones aplicadas y premios canjeados.
@@ -49,3 +50,12 @@
 
 ### [REQ-CAL-008] Separación Estructural de Sanciones y Tareas en Historial
 - **Universal:** Las sanciones no deberán catalogarse como tareas con puntos negativos dentro del array `tasks` del historial, sino como elementos independientes en `penaltiesList` (y totalizador `penalties`), garantizando que no se presenten controles ambiguos de validación sobre penalizaciones familiares.
+
+### [REQ-CAL-009] Inspección del Día Actual y Preprogramación de Tareas en Fechas Futuras
+- **CUANDO** un padre seleccione la fecha actual (`hoy`) en `ParentCalendarAudit`, el sistema deberá mostrar las tareas vivas de `todayAssignments` para el hijo seleccionado con accesos para agregar tarea hoy o ir al control diario.
+- **CUANDO** un padre seleccione una fecha futura (`> hoy`) en el calendario, el sistema deberá abrir el panel de programación mostrando:
+  1. Las tareas puntuales preprogramadas (`scheduledTasks`) para esa fecha con opción de eliminarlas.
+  2. Una vista previa de solo lectura de las tareas recurrentes automáticas que aplicarán a esa fecha según `shouldScheduleApplyOnDate`.
+  3. Acciones para preprogramar una tarea puntual (`QuickTaskModal`), una tarea de la Biblioteca (sin alterar sus reglas recurrentes) o una plantilla completa de Rutina.
+- **CUANDO** el sistema ejecute el cierre/cambio de jornada (`executeDailyReset`) hacia `nextTodayStr`, deberá materializar en `todayAssignments` todas las tareas de `scheduledTasks` cuya fecha coincida con `nextTodayStr` y retirarlas de `scheduledTasks` para evitar duplicados.
+- **SI** se invoca `scheduleTaskForDate` con una fecha pasada (`< hoy`), **ENTONCES** el sistema deberá rechazar la operación con un mensaje de error.

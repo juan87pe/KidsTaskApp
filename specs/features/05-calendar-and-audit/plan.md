@@ -8,9 +8,10 @@
 ## 1. Target Scope & File Boundary
 
 - **Modify:**
-  - `src/components/Calendar/ParentCalendarAudit.jsx`: Calendario mensual con navegación de mes/año, mapa de calor tetracolor (🟢/🟡/🔴/⚪) y panel de auditoría diaria.
+  - `src/components/Calendar/ParentCalendarAudit.jsx`: Calendario mensual con navegación de mes/año, botón `Ir a Hoy`, mapa de calor tetracolor (🟢/🟡/🔴/⚪) + indicador `📅 prog.`, y panel de detalle para pasado (auditoría), hoy (vivo) y futuro (programación).
+  - `src/components/Parent/QuickTaskModal.jsx`: Soporte opcional `targetDate` y reinicio de formulario para preprogramar tareas en fechas futuras.
   - `src/components/Kid/KidCalendarAchievements.jsx`: Calendario infantil de logros en modo solo lectura.
-  - `src/context/AppContext.jsx`: `modifyPastTaskValidation(childId, dateStr, taskId)`, `refundRedemption(redemptionId, childId, dateStr)`, `revertPastBonusOrPenalty(childId, dateStr, entryId, kind)` con Opción B2 (Bono de Justicia) y aislamiento de ciclos cerrados.
+  - `src/context/AppContext.jsx`: `modifyPastTaskValidation(childId, dateStr, taskId)`, `refundRedemption(redemptionId, childId, dateStr)`, `revertPastBonusOrPenalty(childId, dateStr, entryId, kind)`, `scheduleTaskForDate(childId, dateStr, taskData)`, `removeScheduledTask(scheduledTaskId)`, `getTodayStr()` y materialización de `scheduledTasks` en `executeDailyReset`.
   - `src/test/features/05-calendar-and-audit.test.jsx`.
 
 ---
@@ -23,9 +24,10 @@
 - [x] `TASK-CAL-04`: Construir `KidCalendarAchievements.jsx` en modo estricto de solo lectura. (`[REQ-CAL-007]`)
 - [x] `TASK-CAL-05`: Segregar sanciones (`penaltiesList`) de tareas y soportar `revertPastBonusOrPenalty`. (`[REQ-CAL-006]`, `[REQ-CAL-008]`)
 - [x] `TASK-CAL-06`: Ampliar `src/test/features/05-calendar-and-audit.test.jsx` verificando mapa tetracolor, navegación mensual, Opción B2, ledger, `totalPointsEarned` y nivel. (`[REQ-CAL-001]`..`[REQ-CAL-008]`)
+- [x] `TASK-CAL-07`: Implementar navegación `Ir a Hoy`, desplazamiento automático al panel de detalle, vista viva de hoy, preprogramación futura (`scheduledTasks`) desde calendario/biblioteca/rutina, materialización en `executeDailyReset` y escenarios 10 y 11 en `05-calendar-and-audit.test.jsx`. (`[REQ-CAL-001]`, `[REQ-CAL-009]`)
 
 ---
 
 ## 3. Test Plan
 
-- Ejecutar `npm.cmd test -- src/test/features/05-calendar-and-audit.test.jsx` verificando mapa de calor de 4 colores, navegación de meses, validación retroactiva (Opción B2), revocación en ciclo cerrado vs abierto, reembolso idempotente y reversión de bonos/sanciones con verificación de ledger.
+- Ejecutar `npm.cmd test -- src/test/features/05-calendar-and-audit.test.jsx` verificando mapa de calor de 4 colores, navegación de meses, `Ir a Hoy`, preprogramación futura (`scheduledTasks`) y materialización en `executeDailyReset`, validación retroactiva (Opción B2), revocación en ciclo cerrado vs abierto, reembolso idempotente y reversión de bonos/sanciones con verificación de ledger.

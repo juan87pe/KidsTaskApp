@@ -105,7 +105,11 @@ Ejecutado automáticamente al iniciar/hidratar o cruzar las `23:59:59` cuando `l
 2. En `daily_reset` o cierre semanal (`weekly_reset` cuando `isSunday` o `getActiveCycleStartDate(closingDate) < getActiveCycleStartDate(todayStr)`):
    - Primero protege los puntos apartados en `pendingRedemptions` del ciclo que cierra (`reservedFromClosedCycle = true`, asiento `points_reserved`).
    - Luego auto-canjea todo saldo **libre** restante (`freePoints > 0`) mediante el **Premio Proporcional obligatorio**, emitiendo `reward_redemption` por `-freePoints` y generando un **Cupón proporcional `active`** (con `lockedUntil` si el premio estaba bloqueado). No existe `points_expiration`.
-3. Regenera `todayAssignments` para `todayStr` evaluando `shouldScheduleApplyOnDate`, arrastrando además cualquier tarea de reparación (`isRepairTask`) que haya quedado sin aprobar.
+3. Regenera `todayAssignments` para `todayStr` evaluando `shouldScheduleApplyOnDate`, arrastrando además cualquier tarea de reparación (`isRepairTask`) que haya quedado sin aprobar y materializando todas las tareas de `scheduledTasks` cuya fecha coincida con `nextTodayStr` (retirándolas de `scheduledTasks` para evitar duplicados).
+
+### Preprogramación Futura de Tareas (`scheduledTasks`):
+- `scheduleTaskForDate(childId, dateStr, taskData)`: Solo padre (`{ ok, mode?, task?, error? }`). Rechaza fechas `< todayStr`; delega en `addQuickTaskToChildDay` si `dateStr === todayStr`; agrega entrada a `scheduledTasks` si `dateStr > todayStr`.
+- `removeScheduledTask(scheduledTaskId)`: Solo padre (`{ ok, error? }`). Elimina una tarea preprogramada de `scheduledTasks`.
 
 ---
 

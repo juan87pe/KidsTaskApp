@@ -90,3 +90,22 @@ Entonces la opción "Descontar 20 puntos del ciclo actual" queda bloqueada advir
 Y el padre puede elegir: (1) Tarea de reparación de 0 pts obligatoria (la misma u otra), (2) Eliminar un cupón activo aún no utilizado, o (4) Solo registro histórico sin penalización
 Y en todos los casos la tarea queda marcada permanentemente en historial como "incomplete_revoked" con resolución y tutor responsable.
 ```
+
+### Escenario: Botón Ir a Hoy y preprogramación de tareas en fechas futuras desde el calendario [REQ-CAL-001] [REQ-CAL-009]
+```gherkin
+Dado que el padre se encuentra en "ParentCalendarAudit"
+Cuando pulsa "Ir a Hoy"
+Entonces el calendario muestra el mes actual y las tareas vivas de hoy para el hijo seleccionado
+Cuando selecciona una fecha futura del calendario
+Entonces se abre la vista "Programación de Día Futuro" con vista previa de tareas recurrentes
+Y puede preprogramar una tarea puntual, desde Biblioteca o una Rutina, ver el indicador "N prog." en la fecha y eliminar tareas programadas
+Y el sistema rechaza intentar preprogramar tareas en fechas pasadas.
+```
+
+### Escenario: Materialización automática de tareas preprogramadas al cambiar de día [REQ-CAL-009]
+```gherkin
+Dado que existe una tarea preprogramada en "scheduledTasks" para la fecha actual y "lastResetDate" corresponde al día anterior
+Cuando se ejecuta "executeDailyReset" (o el catch-up automático al iniciar)
+Entonces la tarea aparece en "todayAssignments" con sus puntos, obligatoriedad y nota
+Y se retira de "scheduledTasks" para evitar duplicados.
+```
