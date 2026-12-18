@@ -531,4 +531,146 @@ describe('Feature 04: Premios, Costos y Bloqueos Temporales (BDD Scenarios)', ()
     });
     expect(ok.ok).toBe(true);
   });
+
+  it('Escenario 8: Edición completa de un premio existente preservando estado de bloqueo y sin duplicarlo [REQ-REW-001] [REQ-REW-002] [REQ-REW-003]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('rewards');
+    const initialCount = appContextValue.data.rewards.length;
+
+    // Abrir edición del premio bloqueado "Salida al parque"
+    const editBtn = screen.getByRole('button', { name: /Editar premio Salida al parque/i });
+    fireEvent.click(editBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('✏️ Editar Recompensa')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Salida al parque')).toBeInTheDocument();
+    });
+
+    // Modificar nombre, icono, puntaje, destinatario, modo especial y modo proporcional
+    fireEvent.change(screen.getByDisplayValue('Salida al parque'), {
+      target: { value: 'Tarde de Parque Acuático' }
+    });
+    fireEvent.change(screen.getByLabelText('Icono personalizado'), {
+      target: { value: '🏊' }
+    });
+    fireEvent.change(screen.getByLabelText('Costo en puntos'), {
+      target: { value: '75' }
+    });
+    fireEvent.change(screen.getByDisplayValue('Disponible para todos los hijos'), {
+      target: { value: 'child-sofia' }
+    });
+    fireEvent.click(screen.getByLabelText('Premio especial por tareas'));
+    fireEvent.click(screen.getByRole('button', { name: 'En la semana' }));
+    fireEvent.click(screen.getByText(/Hacer la cama/i));
+
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Premio/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('✏️ Editar Recompensa')).not.toBeInTheDocument();
+      expect(screen.getByText('Tarde de Parque Acuático')).toBeInTheDocument();
+    });
+
+    // Verificar actualización en sitio sin duplicar y preservando bloqueo
+    expect(appContextValue.data.rewards.length).toBe(initialCount);
+    const updated = appContextValue.data.rewards.find(r => r.id === 'rew-3');
+    expect(updated.title).toBe('Tarde de Parque Acuático');
+    expect(updated.iconSvg).toBe('🏊');
+    expect(updated.pointsCost).toBe(75);
+    expect(updated.availableFor).toBe('child-sofia');
+    expect(updated.isSpecial).toBe(true);
+    expect(updated.requirementScope).toBe('weekly');
+    expect(updated.requiredMasterTaskIds).toContain('mt-1');
+    expect(updated.isLocked).toBe(true);
+    expect(updated.lockReason).toBe('Descanso temporal');
+
+    // Al abrir "Nuevo Premio" después de editar, el modal debe reiniciarse limpio
+    fireEvent.click(screen.getByRole('button', { name: /Nuevo Premio/i }));
+    await waitFor(() => {
+      expect(screen.getByText('🎁 Nueva Recompensa Familiar')).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/1 hora de piscina el sábado/i)).toHaveValue('');
+      expect(screen.getByLabelText('Costo en puntos')).toHaveValue(100);
+    });
+  });
+
+  it('Escenario 9: Edición del premio proporcional activo del cierre sincroniza autoLiquidation e impide desactivar proporcional [REQ-REW-002]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    act(() => {
+      appContextValue.setActiveRole('parent');
+    });
+
+    await act(async () => {
+      await appContextValue.updateFamilySettings({
+        pointsRule: 'daily_reset',
+        autoLiquidation: {
+          enabled: true,
+          rewardId: 'rew-prop-tv',
+          rewardType: 'time_minutes',
+          rewardTitle: 'Minutos de Tablet o TV',
+          pointsPerUnitBase: 20,
+          unitsPerBase: 20,
+          unitLabel: 'min'
+        }
+      });
+    });
+
+    // Editar título y razón proporcional del premio activo -> debe sincronizar autoLiquidation
+    let editRes;
+    act(() => {
+      editRes = appContextValue.saveReward({
+        id: 'rew-prop-tv',
+        title: 'Minutos de Consola o TV',
+        pointsCost: 15,
+        iconSvg: '📺',
+        availableFor: 'all',
+        isProportional: true,
+        proportionalType: 'time_minutes',
+        pointsPerUnitBase: 10,
+        unitsPerBase: 15,
+        unitLabel: 'min'
+      });
+    });
+    expect(editRes.ok).toBe(true);
+    expect(appContextValue.data.family.autoLiquidation.rewardTitle).toBe('Minutos de Consola o TV');
+    expect(appContextValue.data.family.autoLiquidation.pointsPerUnitBase).toBe(10);
+    expect(appContextValue.data.family.autoLiquidation.unitsPerBase).toBe(15);
+
+    // Intentar desactivar isProportional mientras es el premio activo de daily_reset -> rechazado
+    let blockedRes;
+    act(() => {
+      blockedRes = appContextValue.saveReward({
+        id: 'rew-prop-tv',
+        title: 'Minutos de Consola o TV',
+        pointsCost: 15,
+        iconSvg: '📺',
+        availableFor: 'all',
+        isProportional: false
+      });
+    });
+    expect(blockedRes.ok).toBe(false);
+    expect(blockedRes.error).toMatch(/premio proporcional obligatorio/i);
+  });
 });

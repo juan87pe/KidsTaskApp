@@ -1,14 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
+
+const normalizeAvailableFor = (val) => {
+  if (Array.isArray(val)) return val[0] || 'all';
+  return val || 'all';
+};
 
 export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => {
   const { saveReward, data } = useApp();
   const [title, setTitle] = useState(initialReward?.title || '');
   const [pointsCost, setPointsCost] = useState(initialReward?.pointsCost ?? 100);
   const [iconSvg, setIconSvg] = useState(initialReward?.iconSvg || '🎁');
-  const [availableFor, setAvailableFor] = useState(initialReward?.availableFor || 'all');
+  const [availableFor, setAvailableFor] = useState(normalizeAvailableFor(initialReward?.availableFor));
 
   // Premio Proporcional (opcional para uso en daily_reset / weekly_reset)
   const [isProportional, setIsProportional] = useState(Boolean(initialReward?.isProportional));
@@ -21,11 +26,38 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
   const [isSpecial, setIsSpecial] = useState(Boolean(initialReward?.isSpecial));
   const [requiredMasterTaskIds, setRequiredMasterTaskIds] = useState(initialReward?.requiredMasterTaskIds || []);
   const [requirementScope, setRequirementScope] = useState(initialReward?.requirementScope || 'daily');
+  const [saveError, setSaveError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setTitle(initialReward?.title || '');
+    setPointsCost(initialReward?.pointsCost ?? 100);
+    setIconSvg(initialReward?.iconSvg || '🎁');
+    setAvailableFor(normalizeAvailableFor(initialReward?.availableFor));
+    setIsProportional(Boolean(initialReward?.isProportional));
+    setProportionalType(initialReward?.proportionalType || 'time_minutes');
+    setPointsPerUnitBase(initialReward?.pointsPerUnitBase || 20);
+    setUnitsPerBase(initialReward?.unitsPerBase || 20);
+    setUnitLabel(initialReward?.unitLabel || 'min');
+    setIsSpecial(Boolean(initialReward?.isSpecial));
+    setRequiredMasterTaskIds(
+      initialReward?.requiredMasterTaskIds ? [...initialReward.requiredMasterTaskIds] : []
+    );
+    setRequirementScope(initialReward?.requirementScope || 'daily');
+    setSaveError('');
+  }, [isOpen, initialReward]);
 
   if (!isOpen) return null;
 
+  const isResetActive =
+    data.family?.pointsRule === 'daily_reset' || data.family?.pointsRule === 'weekly_reset';
+  const isActiveClosingReward = Boolean(
+    initialReward?.id && isResetActive && data.family?.autoLiquidation?.rewardId === initialReward.id
+  );
+
   const pointPresets = [3, 10, 20, 50, 100, 150];
   const iconList = ['🎮', '🍦', '🎪', '📱', '📺', '🍿', '🎁', '💵', '🍕', '🎬', '📚', '🎳'];
+  const displayedIcons = iconSvg && !iconList.includes(iconSvg) ? [iconSvg, ...iconList] : iconList;
 
   const toggleRequiredTask = (mtId) => {
     setRequiredMasterTaskIds(prev =>
@@ -36,14 +68,15 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!title.trim()) return;
+    setSaveError('');
 
     const parsedCost = pointsCost === '' ? (isSpecial ? 0 : 1) : Number(pointsCost);
 
-    saveReward({
+    const res = saveReward({
       id: initialReward?.id,
       title: title.trim(),
       pointsCost: Math.max(isSpecial ? 0 : 1, Number.isNaN(parsedCost) ? 0 : parsedCost),
-      iconSvg,
+      iconSvg: iconSvg.trim() || '🎁',
       availableFor,
       isProportional,
       proportionalType: isProportional ? proportionalType : null,
@@ -54,6 +87,11 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
       requiredMasterTaskIds: isSpecial ? requiredMasterTaskIds : [],
       requirementScope: isSpecial ? requirementScope : null
     });
+
+    if (res && !res.ok && res.error) {
+      setSaveError(res.error);
+      return;
+    }
 
     onClose();
   };
@@ -85,8 +123,8 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
           <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
             Icono SVG / Emoji:
           </label>
-          <div className="flex flex-wrap gap-1.5">
-            {iconList.map(ic => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {displayedIcons.map(ic => (
               <button
                 key={ic}
                 type="button"
@@ -98,6 +136,14 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
                 {ic}
               </button>
             ))}
+            <input
+              type="text"
+              aria-label="Icono personalizado"
+              value={iconSvg}
+              onChange={(e) => setIconSvg(e.target.value)}
+              className="w-12 h-9 rounded-squircle-sm bg-white border-2 border-slate-200 text-center text-lg focus:border-amber-400 focus:outline-none"
+              title="Escribe cualquier emoji personalizado"
+            />
           </div>
         </div>
 
@@ -142,14 +188,16 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
               </label>
               <p className="text-[11px] text-emerald-700">
                 Permite convertir puntos sobrantes proporcionalmente al cierre diario/semanal
+                {isActiveClosingReward && ' (premio activo del corte)'}
               </p>
             </div>
             <input
               type="checkbox"
               aria-label="Premio proporcional"
               checked={isProportional}
+              disabled={isActiveClosingReward}
               onChange={(e) => setIsProportional(e.target.checked)}
-              className="w-5 h-5 accent-emerald-600 cursor-pointer"
+              className={`w-5 h-5 accent-emerald-600 ${isActiveClosingReward ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
             />
           </div>
 
@@ -304,6 +352,12 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
             ))}
           </select>
         </div>
+
+        {saveError && (
+          <div role="alert" className="p-2.5 rounded-squircle-sm bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold">
+            {saveError}
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-2">
           <button

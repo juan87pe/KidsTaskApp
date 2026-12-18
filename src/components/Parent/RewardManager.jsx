@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Gift, Lock, Unlock, Plus, Trash2, Ticket, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Gift, Lock, Unlock, Plus, Trash2, Edit2, Ticket, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 
-export const RewardManager = ({ onOpenCreateReward, onOpenLockModal }) => {
+export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModal }) => {
   const {
     data,
     deleteReward,
@@ -210,13 +210,27 @@ export const RewardManager = ({ onOpenCreateReward, onOpenLockModal }) => {
                   )}
                 </button>
 
-                <button
-                  onClick={() => handleDeleteReward(reward.id)}
-                  className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                  title="Eliminar premio"
-                >
-                  <Trash2 size={16} />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onEditReward?.(reward)}
+                    className="p-1.5 rounded text-slate-400 hover:text-amber-700 hover:bg-amber-100 transition"
+                    title="Editar premio"
+                    aria-label={`Editar premio ${reward.title}`}
+                  >
+                    <Edit2 size={16} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteReward(reward.id)}
+                    className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                    title="Eliminar premio"
+                    aria-label={`Eliminar premio ${reward.title}`}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
             </GlassCard>
           );

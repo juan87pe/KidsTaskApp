@@ -61,6 +61,11 @@ stateDiagram-v2
 - `revokeCoupon(couponId, reason)`: Solo padre; cambia `active -> revoked` (solo si está `active`).
 - Los cupones son **100% inmunes** a `daily_reset` y `weekly_reset`.
 
+### Edición de Premios (`saveReward`):
+- `saveReward(rewardData)`: Solo padre (`{ ok, error? }`). Actualiza en sitio cuando recibe `id` preservando campos de bloqueo (`isLocked`, `lockUntil`, `lockDuration`, `lockReason`).
+- Si `rewardData.id === family.autoLiquidation.rewardId` y sigue siendo proporcional, sincroniza título, tipo, razón y etiqueta en `family.autoLiquidation`.
+- Bajo `daily_reset` o `weekly_reset`, rechaza quitar `isProportional` al premio activo del cierre (`{ ok: false, error }`).
+
 ---
 
 ## 3. Protocolo de Reordenamiento Secuencial (`moveTaskOrder` & Drag & Drop)

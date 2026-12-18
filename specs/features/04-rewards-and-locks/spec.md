@@ -10,11 +10,13 @@
 ### [REQ-REW-001] Catálogo de Recompensas
 - **Universal:** El sistema deberá mantener una lista de recompensas familiares (`rewards`) con título, costo en puntos, icono SVG y estado de restricción.
 
-### [REQ-REW-002] Definición de Costo Libre, Premio Proporcional y Premio Especial
+### [REQ-REW-002] Definición y Edición de Costo Libre, Premio Proporcional y Premio Especial
 - **CUANDO** un padre cree o edite una recompensa en `RewardEditorModal`, el sistema deberá permitir:
-  1. Fijar libremente cualquier costo entero `>= 1` para premios normales (sin mínimos ni pasos rígidos) o `>= 0` para **Premios Especiales**.
-  2. Configurar si el premio es **Proporcional** (`isProportional = true`) mediante razón intuitiva `X puntos = Y unidades` (tiempo en minutos, dinero o unidad divisible).
-  3. Configurar si el premio es **Especial** (`isSpecial = true`) seleccionando una o más tareas maestras requeridas (`requiredMasterTaskIds`) y su alcance temporal (**en el día** `'daily'` o **en la semana** `'weekly'`).
+  1. Modificar nombre, icono (selector o emoji personalizado), destinatario (`availableFor`), costo libre entero `>= 1` para premios normales (o `>= 0` para **Premios Especiales**), configuración **Proporcional** (`isProportional`, tipo, razón `X puntos = Y unidades` y etiqueta) y configuración **Especial** (`isSpecial`, tareas maestras requeridas y alcance `'daily'` o `'weekly'`).
+  2. Conservar intacto el estado de bloqueo existente (`isLocked`, `lockUntil`, `lockDuration`, `lockReason`) al actualizar un premio.
+- **CUANDO** un padre pulse el botón de edición sobre cualquier tarjeta de premio en `RewardManager`, el sistema deberá abrir `RewardEditorModal` precargado con todos los valores vigentes de dicha recompensa para actualizarla en sitio sin duplicarla; al volver a abrirlo para crear, los campos deberán reiniciarse a sus valores por defecto.
+- **CUANDO** un padre edite el premio proporcional vinculado a `family.autoLiquidation.rewardId` manteniéndolo proporcional, el sistema deberá sincronizar automáticamente el título, tipo, razón y etiqueta en `family.autoLiquidation`.
+- **SI** un padre intenta desactivar el modo proporcional en el premio activo de `autoLiquidation` mientras rige `daily_reset` o `weekly_reset`, **ENTONCES** el sistema deberá rechazar el cambio con un mensaje claro hasta que se seleccione otro premio proporcional en Ajustes.
 
 ### [REQ-REW-003] Asignación por Destinatario
 - **Universal:** El sistema deberá permitir configurar `availableFor` con un hijo específico o disponible para todos los hijos del hogar (`['all']`).

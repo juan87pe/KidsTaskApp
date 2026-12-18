@@ -56,6 +56,7 @@ export const AppProvider = ({ children }) => {
         return {
           ...parsed,
           coupons: parsed.coupons || [],
+          scheduledTasks: parsed.scheduledTasks || [],
           children: (parsed.children || []).map(c =>
             projectChildFromLedger(c, transactions, pointsRule, todayStr)
           )
@@ -69,6 +70,7 @@ export const AppProvider = ({ children }) => {
     return {
       ...INITIAL_DATA,
       coupons: INITIAL_DATA.coupons || [],
+      scheduledTasks: INITIAL_DATA.scheduledTasks || [],
       lastResetDate: INITIAL_DATA.lastResetDate || todayStr,
       children: INITIAL_DATA.children.map(c =>
         projectChildFromLedger(c, INITIAL_DATA.transactions, pointsRule, todayStr)
@@ -776,6 +778,63 @@ export const AppProvider = ({ children }) => {
     });
   };
 
+  // Pre-schedule a one-off task for a specific future date (or delegate to today if dateStr === todayStr)
+  const scheduleTaskForDate = (childId, dateStr, taskData) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    if (!childId || !dateStr || !taskData?.title?.trim()) {
+      return { ok: false, error: 'Faltan datos obligatorios para programar la tarea.' };
+    }
+    const todayStr = getTodayStr();
+    if (dateStr < todayStr) {
+      return { ok: false, error: 'No se pueden preprogramar tareas en fechas pasadas.' };
+    }
+    if (dateStr === todayStr) {
+      addQuickTaskToChildDay(childId, {
+        ...taskData,
+        title: taskData.title.trim()
+      });
+      return { ok: true, mode: 'today' };
+    }
+
+    const parsedPoints = taskData.points !== undefined && taskData.points !== '' ? Math.max(0, Number(taskData.points)) : 20;
+    const isMandatory = Boolean(taskData.isMandatory);
+    const safePoints = Number.isNaN(parsedPoints)
+      ? 20
+      : Math.max(isMandatory ? 0 : 1, parsedPoints);
+
+    const scheduledTask = {
+      id: `sch-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+      familyId: data.family?.id || 'fam-1',
+      childId,
+      date: dateStr,
+      masterTaskId: taskData.masterTaskId || null,
+      title: taskData.title.trim(),
+      points: safePoints,
+      isMandatory,
+      approvalMode: taskData.approvalMode || 'kid_request',
+      iconSvg: taskData.iconSvg?.trim() || '⭐',
+      note: (taskData.note || '').trim(),
+      createdAt: new Date().toISOString(),
+      createdBy: activeTutor?.name || 'Papás'
+    };
+
+    setData(prev => ({
+      ...prev,
+      scheduledTasks: [...(prev.scheduledTasks || []), scheduledTask]
+    }));
+
+    return { ok: true, mode: 'future', task: scheduledTask };
+  };
+
+  const removeScheduledTask = (scheduledTaskId) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    setData(prev => ({
+      ...prev,
+      scheduledTasks: (prev.scheduledTasks || []).filter(st => st.id !== scheduledTaskId)
+    }));
+    return { ok: true };
+  };
+
   // ----------------------------------------------------
   // ROUTINE & LIBRARY INJECTION WITH DUPLICATE DETECTION
   // ----------------------------------------------------
@@ -1415,7 +1474,21 @@ export const AppProvider = ({ children }) => {
   };
 
   const saveReward = (rewardData) => {
-    if (activeRole !== 'parent') return;
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const fam = data.family || {};
+    const isResetActive = fam.pointsRule === 'daily_reset' || fam.pointsRule === 'weekly_reset';
+    if (
+      rewardData.id &&
+      isResetActive &&
+      fam.autoLiquidation?.rewardId === rewardData.id &&
+      !Boolean(rewardData.isProportional)
+    ) {
+      return {
+        ok: false,
+        error: 'Este premio es el premio proporcional obligatorio del corte activo. Configura otro antes de quitarle el modo proporcional.'
+      };
+    }
+
     setData(prev => {
       const isSpecial = Boolean(rewardData.isSpecial);
       const rawCost = rewardData.pointsCost !== undefined && rewardData.pointsCost !== ''
@@ -1426,6 +1499,7 @@ export const AppProvider = ({ children }) => {
       const normalizedFields = {
         ...rewardData,
         pointsCost: safeCost,
+        iconSvg: rewardData.iconSvg?.trim() || '🎁',
         isProportional: Boolean(rewardData.isProportional),
         proportionalType: rewardData.isProportional ? (rewardData.proportionalType || 'time_minutes') : null,
         pointsPerUnitBase: rewardData.isProportional ? Math.max(1, Number(rewardData.pointsPerUnitBase) || 1) : null,
@@ -1437,8 +1511,25 @@ export const AppProvider = ({ children }) => {
       };
 
       if (rewardData.id) {
+        const shouldSyncAutoLiq =
+          prev.family?.autoLiquidation?.rewardId === rewardData.id &&
+          normalizedFields.isProportional;
+
         return {
           ...prev,
+          family: shouldSyncAutoLiq
+            ? {
+                ...prev.family,
+                autoLiquidation: {
+                  ...prev.family.autoLiquidation,
+                  rewardTitle: normalizedFields.title || prev.family.autoLiquidation.rewardTitle,
+                  rewardType: normalizedFields.proportionalType || prev.family.autoLiquidation.rewardType,
+                  pointsPerUnitBase: normalizedFields.pointsPerUnitBase,
+                  unitsPerBase: normalizedFields.unitsPerBase,
+                  unitLabel: normalizedFields.unitLabel
+                }
+              }
+            : prev.family,
           rewards: prev.rewards.map(r => r.id === rewardData.id ? { ...r, ...normalizedFields } : r)
         };
       }
@@ -1446,15 +1537,16 @@ export const AppProvider = ({ children }) => {
         ...normalizedFields,
         id: `rew-${Date.now()}`,
         familyId: prev.family?.id || 'fam-1',
-        iconSvg: rewardData.iconSvg || '🎁',
+        iconSvg: normalizedFields.iconSvg,
         isLocked: false,
-        availableFor: rewardData.availableFor || ['all']
+        availableFor: rewardData.availableFor || 'all'
       };
       return {
         ...prev,
         rewards: [...prev.rewards, newReward]
       };
     });
+    return { ok: true };
   };
 
   const deleteReward = (id) => {
@@ -2321,8 +2413,9 @@ export const AppProvider = ({ children }) => {
       }
 
       let nextTodayAssignments = prev.todayAssignments;
+      let nextScheduledTasks = prev.scheduledTasks || [];
       if (nextTodayStr > dateStr) {
-        // Regenerar tareas del nuevo día desde masterTasks + arrastrar tareas de reparación no aprobadas
+        // Regenerar tareas del nuevo día desde masterTasks + tareas de reparación + preprogramadas para nextTodayStr
         const generated = [];
         prev.children.forEach(child => {
           let orderIdx = 1;
@@ -2361,14 +2454,40 @@ export const AppProvider = ({ children }) => {
               });
             }
           });
+
+          // Materializar tareas preprogramadas desde el calendario para nextTodayStr
+          const scheduledForToday = nextScheduledTasks.filter(
+            st => st.childId === child.id && st.date === nextTodayStr
+          );
+          scheduledForToday.forEach(st => {
+            generated.push({
+              id: `asg-${st.id}`,
+              familyId: st.familyId || family.id || 'fam-1',
+              childId: child.id,
+              masterTaskId: st.masterTaskId || null,
+              date: nextTodayStr,
+              title: st.title,
+              points: st.points,
+              isMandatory: Boolean(st.isMandatory),
+              isRepairTask: false,
+              approvalMode: st.approvalMode || 'kid_request',
+              iconSvg: st.iconSvg || '⭐',
+              orderIndex: orderIdx++,
+              status: 'pending',
+              note: st.note || '',
+              completedAt: null
+            });
+          });
         });
         nextTodayAssignments = generated;
+        nextScheduledTasks = nextScheduledTasks.filter(st => st.date !== nextTodayStr);
       }
 
       const nextState = {
         ...prev,
         lastResetDate: nextTodayStr,
         todayAssignments: nextTodayAssignments,
+        scheduledTasks: nextScheduledTasks,
         pendingRedemptions: nextPendingRedemptions,
         coupons: [...(prev.coupons || []), ...newCoupons],
         transactions: [...(prev.transactions || []), ...newTransactions],
@@ -2642,6 +2761,7 @@ export const AppProvider = ({ children }) => {
         isAssignmentPausedNow,
         isAssignmentSkippedOnDate,
         shouldScheduleApplyOnDate,
+        getTodayStr,
         getReservedPointsForChild,
         getAvailablePointsForChild,
         getPendingMandatoryTasks,
@@ -2657,6 +2777,8 @@ export const AppProvider = ({ children }) => {
         editDailyTask,
         removeTaskFromDay,
         addQuickTaskToChildDay,
+        scheduleTaskForDate,
+        removeScheduledTask,
         checkDuplicateForMasterTask,
         checkDuplicatesForRoutine,
         injectRoutine,

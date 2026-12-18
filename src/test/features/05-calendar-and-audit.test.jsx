@@ -526,4 +526,152 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
       expect(histTask2.resolutionType).toBe('revoke_coupon');
     });
   });
+
+  it('Escenario 10: Botón Ir a Hoy muestra tareas vivas del día actual y permite navegar a fechas futuras para preprogramar tareas [REQ-CAL-001] [REQ-CAL-009]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    const formatLocalDate = (d) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    const now = new Date();
+    const todayStr = formatLocalDate(now);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const tomorrowStr = formatLocalDate(tomorrow);
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentCalendar();
+
+    // 1) Pulsar "Ir a Hoy" muestra la jornada viva actual
+    fireEvent.click(screen.getByRole('button', { name: /Ir a Hoy/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Jornada Actual \(Hoy\)/i)).toBeInTheDocument();
+      expect(screen.getByText(`${todayStr} (Mateo)`)).toBeInTheDocument();
+    });
+
+    // 2) Navegar al día siguiente (cambiando de mes si cruza fin de mes)
+    if (tomorrow.getMonth() !== now.getMonth()) {
+      fireEvent.click(screen.getByRole('button', { name: /Mes siguiente/i }));
+    }
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`cal-day-${tomorrowStr}`)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId(`cal-day-${tomorrowStr}`));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Programación de Día Futuro/i)).toBeInTheDocument();
+      expect(screen.getByText(`${tomorrowStr} (Mateo)`)).toBeInTheDocument();
+      expect(screen.getByText(/Tareas Recurrentes Previstas/i)).toBeInTheDocument();
+    });
+
+    // 3) Preprogramar una tarea puntual mediante QuickTaskModal
+    fireEvent.click(screen.getByRole('button', { name: /^Programar Tarea$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Programar Tarea para Mateo/i)).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Llevar la basura/i), {
+      target: { value: 'Preparar disfraz del cole' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`Programar para ${tomorrowStr}`, 'i') }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Preparar disfraz del cole')).toBeInTheDocument();
+      expect(screen.getByTestId(`cal-day-${tomorrowStr}`)).toHaveTextContent('1 prog.');
+    });
+
+    // 4) Preprogramar también desde Biblioteca sin alterar reglas recurrentes
+    fireEvent.click(screen.getByRole('button', { name: /Desde Biblioteca/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Elige una tarea de la Biblioteca/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Regar las plantas/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`cal-day-${tomorrowStr}`)).toHaveTextContent('2 prog.');
+    });
+
+    // 5) Quitar una tarea preprogramada
+    fireEvent.click(screen.getByRole('button', { name: /Quitar tarea programada Regar las plantas/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId(`cal-day-${tomorrowStr}`)).toHaveTextContent('1 prog.');
+    });
+
+    // 6) Verificar guarda contra fechas pasadas
+    const pastRes = appContextValue.scheduleTaskForDate('child-mateo', '2026-08-20', {
+      title: 'No permitida',
+      points: 10
+    });
+    expect(pastRes.ok).toBe(false);
+  });
+
+  it('Escenario 11: Materialización automática de tareas preprogramadas en executeDailyReset [REQ-CAL-009]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    const formatLocalDate = (d) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    const now = new Date();
+    const todayStr = formatLocalDate(now);
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yesterdayStr = formatLocalDate(yesterday);
+
+    // Sembrar una tarea preprogramada para todayStr con lastResetDate = yesterdayStr
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      lastResetDate: yesterdayStr,
+      scheduledTasks: [
+        {
+          id: 'sch-test-cartulina',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          date: todayStr,
+          masterTaskId: null,
+          title: 'Llevar cartulina escolar',
+          points: 25,
+          isMandatory: true,
+          approvalMode: 'kid_request',
+          iconSvg: '🎨',
+          note: 'Color azul'
+        }
+      ]
+    }));
+
+    render(
+      <AppProvider>
+        <TestInspector />
+      </AppProvider>
+    );
+
+    // El catch-up automático al montar (executeDailyReset) debe materializar la tarea en todayAssignments
+    await waitFor(() => {
+      const materialized = appContextValue.data.todayAssignments.find(
+        a => a.childId === 'child-mateo' && a.title === 'Llevar cartulina escolar'
+      );
+      expect(materialized).toBeDefined();
+      expect(materialized.points).toBe(25);
+      expect(materialized.isMandatory).toBe(true);
+      expect(materialized.date).toBe(todayStr);
+      // Debe limpiarse de scheduledTasks para no duplicar
+      expect(
+        appContextValue.data.scheduledTasks.some(st => st.id === 'sch-test-cartulina')
+      ).toBe(false);
+    });
+  });
 });

@@ -68,3 +68,22 @@ Cuando Mateo aún no completa "Deberes escolares"
 Entonces el botón de canje permanece bloqueado mostrando la tarea requerida pendiente
 Y una vez aprobada "Deberes escolares", Mateo puede canjear el premio especial aunque cueste 0 puntos.
 ```
+
+### Escenario: Edición completa de un premio existente preservando bloqueo y sin duplicarlo [REQ-REW-001] [REQ-REW-002] [REQ-REW-003]
+```gherkin
+Dado que existe el premio bloqueado "Salida al parque" en el catálogo
+Cuando el padre pulsa el botón de edición sobre su tarjeta y abre "RewardEditorModal"
+Y modifica nombre, icono personalizado, costo en puntos, destinatario y requisitos de premio especial
+Y pulsa "Guardar Premio"
+Entonces la recompensa se actualiza en sitio sin duplicarse
+Y su estado y motivo de bloqueo permanecen intactos
+Y al abrir "Nuevo Premio" después, el formulario se reinicia limpio.
+```
+
+### Escenario: Edición del premio proporcional activo del cierre sincroniza autoLiquidation e impide quitar modo proporcional [REQ-REW-002]
+```gherkin
+Dado que el hogar opera bajo "daily_reset" con "rew-prop-tv" como premio proporcional activo
+Cuando el padre edita su título y razón proporcional en "saveReward"
+Entonces "family.autoLiquidation" se actualiza con el nuevo título y razón
+Y si intenta desactivar "isProportional" mientras sigue activo en el cierre, el sistema rechaza el cambio con mensaje explicativo.
+```

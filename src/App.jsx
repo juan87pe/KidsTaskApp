@@ -89,6 +89,7 @@ export const App = () => {
   const [isAddChildOpen, setIsAddChildOpen] = useState(false);
   const [isAddTutorOpen, setIsAddTutorOpen] = useState(false);
   const [isRewardEditorOpen, setIsRewardEditorOpen] = useState(false);
+  const [editingReward, setEditingReward] = useState(null);
 
   // Pending counts for badges (hoy + canjes pendientes + aviso rápido de días anteriores)
   const pendingApprovalsCount =
@@ -297,7 +298,14 @@ export const App = () => {
 
         {activeParentTab === 'rewards' && (
           <RewardManager
-            onOpenCreateReward={() => setIsRewardEditorOpen(true)}
+            onOpenCreateReward={() => {
+              setEditingReward(null);
+              setIsRewardEditorOpen(true);
+            }}
+            onEditReward={(reward) => {
+              setEditingReward(reward);
+              setIsRewardEditorOpen(true);
+            }}
             onOpenLockModal={(reward) => {
               setLockTargetReward(reward);
               setIsRewardLockOpen(true);
@@ -500,7 +508,11 @@ export const App = () => {
 
       <RewardEditorModal
         isOpen={isRewardEditorOpen}
-        onClose={() => setIsRewardEditorOpen(false)}
+        onClose={() => {
+          setEditingReward(null);
+          setIsRewardEditorOpen(false);
+        }}
+        initialReward={editingReward}
       />
 
     </div>

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Calendar as CalendarIcon, CheckCircle2, XCircle, RefreshCw, RotateCcw, AlertTriangle, Users, Star, Gift, ShieldAlert, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar as CalendarIcon, CheckCircle2, XCircle, RefreshCw, RotateCcw, Plus, Trash2, BookOpen, Rocket, Clock, ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { RevokeTaskModal } from '../Common/RevokeTaskModal';
+import { QuickTaskModal } from '../Parent/QuickTaskModal';
 
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -16,19 +17,49 @@ export const ParentCalendarAudit = () => {
     data,
     activeChildControlId,
     setActiveChildControlId,
+    setActiveParentTab,
+    getTodayStr,
+    shouldScheduleApplyOnDate,
+    scheduleTaskForDate,
+    removeScheduledTask,
     modifyPastTaskValidation,
     refundPastRedemption,
     revertPastBonusOrPenalty
   } = useApp();
 
+  const todayStr = getTodayStr ? getTodayStr() : (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  })();
+
   const history = data.calendarHistory || {};
   const availableDates = Object.keys(history).sort().reverse();
-  const initialDate = availableDates[0] || '2026-08-25';
+  const initialDate = availableDates[0] || todayStr;
 
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [viewYear, setViewYear] = useState(() => Number(initialDate.split('-')[0]) || 2026);
   const [viewMonth, setViewMonth] = useState(() => (Number(initialDate.split('-')[1]) || 8) - 1);
   const [revokeModalTask, setRevokeModalTask] = useState(null);
+  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [quickPickerMode, setQuickPickerMode] = useState(null); // null | 'library' | 'routine'
+  const [scheduleFeedback, setScheduleFeedback] = useState('');
+  const detailRef = useRef(null);
+
+  const handleSelectDate = (dateStr) => {
+    setSelectedDate(dateStr);
+    setQuickPickerMode(null);
+    setScheduleFeedback('');
+    if (detailRef.current && typeof detailRef.current.scrollIntoView === 'function') {
+      detailRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+
+  const handleJumpToToday = () => {
+    const [y, m] = todayStr.split('-').map(Number);
+    setViewYear(y);
+    setViewMonth(m - 1);
+    handleSelectDate(todayStr);
+  };
 
   const handlePrevMonth = () => {
     if (viewMonth === 0) {
@@ -54,13 +85,74 @@ export const ParentCalendarAudit = () => {
     const dayStr = String(i + 1).padStart(2, '0');
     return `${monthPrefix}-${dayStr}`;
   });
-  // Mostrar primero los días con historial si estamos en el mes con historial o todos los días del mes en orden cronológico
-  const daysToShow = monthDays.filter(d => history[d]).length > 0 && monthDays.length > 0
-    ? monthDays
-    : monthDays;
 
   const targetChild = data.children.find(c => c.id === activeChildControlId) || data.children[0];
   const dayData = history[selectedDate]?.[targetChild.id];
+  const allScheduledTasks = data.scheduledTasks || [];
+
+  const isToday = selectedDate === todayStr;
+  const isFuture = selectedDate > todayStr;
+  const isPast = selectedDate < todayStr;
+
+  // Tareas en vivo si es el día actual
+  const todayTasks = isToday
+    ? (data.todayAssignments || [])
+        .filter(a => a.childId === targetChild.id)
+        .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0))
+    : [];
+
+  // Tareas preprogramadas puntuales para el día futuro seleccionado
+  const scheduledForSelected = allScheduledTasks.filter(
+    st => st.childId === targetChild.id && st.date === selectedDate
+  );
+
+  // Vista previa de tareas recurrentes del catálogo que aplican a esa fecha futura
+  const recurringForSelected = isFuture
+    ? (data.masterTasks || [])
+        .map(mt => {
+          const rule = (mt.assignedChildren || []).find(ac => (ac.childId || ac) === targetChild.id);
+          if (!rule) return null;
+          if (!shouldScheduleApplyOnDate || !shouldScheduleApplyOnDate(rule, selectedDate)) return null;
+          return { masterTask: mt, rule };
+        })
+        .filter(Boolean)
+    : [];
+
+  const handleScheduleFromMaster = (mt) => {
+    const res = scheduleTaskForDate(targetChild.id, selectedDate, {
+      title: mt.title,
+      points: mt.defaultPoints,
+      isMandatory: Boolean(mt.isMandatory),
+      approvalMode: mt.defaultApprovalMode || 'kid_request',
+      iconSvg: mt.iconSvg || '🎯',
+      note: mt.description || '',
+      masterTaskId: mt.id
+    });
+    if (res?.ok) {
+      setScheduleFeedback(`"${mt.title}" programada para ${selectedDate}.`);
+      setQuickPickerMode(null);
+    }
+  };
+
+  const handleScheduleFromRoutine = (routine) => {
+    const steps = routine.tasks || [];
+    steps.forEach(t => {
+      const matchedMaster = (data.masterTasks || []).find(
+        mt => mt.id === t.masterTaskId || mt.title.toLowerCase().trim() === (t.title || '').toLowerCase().trim()
+      );
+      scheduleTaskForDate(targetChild.id, selectedDate, {
+        title: t.title,
+        points: t.points ?? matchedMaster?.defaultPoints ?? 15,
+        isMandatory: Boolean(t.isMandatory || matchedMaster?.isMandatory),
+        approvalMode: matchedMaster?.defaultApprovalMode || 'kid_request',
+        iconSvg: t.iconSvg || matchedMaster?.iconSvg || '🚀',
+        note: `De rutina: ${routine.title}`,
+        masterTaskId: t.masterTaskId || matchedMaster?.id || null
+      });
+    });
+    setScheduleFeedback(`Rutina "${routine.title}" (${steps.length} tareas) programada para ${selectedDate}.`);
+    setQuickPickerMode(null);
+  };
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto pb-24 select-none">
@@ -72,7 +164,7 @@ export const ParentCalendarAudit = () => {
             <span>📅 Calendario & Auditoría Retroactiva</span>
           </h2>
           <p className="text-xs font-semibold text-slate-500">
-            Supervisa el historial por fecha y corrige validaciones erróneas o reembolsa canjes
+            Revisa tareas de días anteriores, consulta hoy o preprograma actividades para días futuros
           </p>
         </div>
 
@@ -117,20 +209,40 @@ export const ParentCalendarAudit = () => {
             >
               <ChevronRight size={16} />
             </button>
+            <button
+              type="button"
+              onClick={handleJumpToToday}
+              className="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 font-extrabold text-[11px] transition"
+            >
+              📍 Ir a Hoy
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
             <span className="flex items-center gap-1 text-emerald-700">🟢 Completo</span>
             <span className="flex items-center gap-1 text-amber-700">🟡 Parcial</span>
             <span className="flex items-center gap-1 text-rose-700">🔴 Sanción/Omisión</span>
+            <span className="flex items-center gap-1 text-indigo-700">📅 Programado</span>
             <span className="flex items-center gap-1 text-slate-500">⚪ Sin tareas</span>
           </div>
         </div>
 
+        <p className="text-[11px] font-semibold text-slate-500 mb-2.5">
+          Toca cualquier día para revisar sus tareas pasadas o programar actividades en fechas futuras.
+        </p>
+
         <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
-          {daysToShow.map(dateStr => {
+          {monthDays.map(dateStr => {
             const entry = history[dateStr]?.[targetChild.id];
             const isSelected = selectedDate === dateStr;
+            const isDayToday = dateStr === todayStr;
+            const isDayFuture = dateStr > todayStr;
+            const scheduledCount = allScheduledTasks.filter(
+              st => st.childId === targetChild.id && st.date === dateStr
+            ).length;
+            const todayLiveCount = isDayToday
+              ? (data.todayAssignments || []).filter(a => a.childId === targetChild.id).length
+              : 0;
             const status = entry?.status || 'empty';
             const isFull = status === 'full';
             const isPartial = status === 'partial';
@@ -142,10 +254,15 @@ export const ParentCalendarAudit = () => {
                 key={dateStr}
                 type="button"
                 data-testid={`cal-day-${dateStr}`}
-                onClick={() => setSelectedDate(dateStr)}
-                className={`p-2 rounded-squircle-sm border-2 text-center transition-all ${
+                onClick={() => handleSelectDate(dateStr)}
+                title={isDayFuture ? `Programar tareas para ${dateStr}` : `Ver tareas de ${dateStr}`}
+                className={`p-2 rounded-squircle-sm border-2 text-center transition-all cursor-pointer ${
                   isSelected
                     ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white shadow-md scale-102'
+                    : isDayFuture && scheduledCount > 0
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-900 hover:border-indigo-400'
+                    : isDayToday
+                    ? 'border-sky-400 bg-sky-50 text-sky-900 hover:border-sky-500'
                     : isFull
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:border-emerald-400'
                     : isPartial
@@ -159,10 +276,26 @@ export const ParentCalendarAudit = () => {
                   {dayNum} {MONTH_SHORT[viewMonth]} {viewYear}
                 </span>
                 <span className="text-lg block my-0.5">
-                  {isFull ? '🟢' : isPartial ? '🟡' : isMissed ? '🔴' : '⚪'}
+                  {isDayFuture && scheduledCount > 0
+                    ? '📅'
+                    : isDayToday && !entry
+                    ? '📍'
+                    : isFull
+                    ? '🟢'
+                    : isPartial
+                    ? '🟡'
+                    : isMissed
+                    ? '🔴'
+                    : '⚪'}
                 </span>
                 <span className="text-[10px] font-extrabold block">
-                  {entry ? `+${entry.netPoints || 0} pts` : '—'}
+                  {entry
+                    ? `+${entry.netPoints || 0} pts`
+                    : isDayFuture && scheduledCount > 0
+                    ? `${scheduledCount} prog.`
+                    : isDayToday
+                    ? `Hoy (${todayLiveCount})`
+                    : '—'}
                 </span>
               </button>
             );
@@ -170,244 +303,511 @@ export const ParentCalendarAudit = () => {
         </div>
       </GlassCard>
 
-      {/* Detalle del Día Seleccionado y Poderes de Corrección */}
-      <GlassCard className="p-5 border-2 border-slate-200">
-        
-        {/* Day Header & Financial summary */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-slate-200">
-          <div>
-            <span className="text-xs font-bold text-slate-400 uppercase">
-              Auditoría del Día Seleccionado
-            </span>
-            <h3 className="text-xl font-extrabold text-[#1E3A5F]">
-              {selectedDate} ({targetChild.name})
-            </h3>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 font-extrabold text-xs">
-              ⭐ Balance Neto: +{dayData?.netPoints || 0} pts
-            </span>
-            {((dayData?.penaltiesList?.length || 0) > 0 || (dayData?.penalties || 0) > 0) && (
-              <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-800 font-extrabold text-xs">
-                ⚠️ Sanciones registradas
+      {/* Detalle del Día Seleccionado: Pasado (Auditoría) | Hoy | Futuro (Programación) */}
+      <div ref={detailRef}>
+        <GlassCard className={`p-5 border-2 ${isFuture ? 'border-indigo-200 bg-indigo-50/20' : isToday ? 'border-sky-200 bg-sky-50/20' : 'border-slate-200'}`}>
+          
+          {/* Day Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-slate-200">
+            <div>
+              <span className={`text-xs font-bold uppercase ${isFuture ? 'text-indigo-600' : isToday ? 'text-sky-600' : 'text-slate-400'}`}>
+                {isFuture
+                  ? '📅 Programación de Día Futuro'
+                  : isToday
+                  ? '📍 Jornada Actual (Hoy)'
+                  : 'Auditoría del Día Seleccionado'}
               </span>
+              <h3 className="text-xl font-extrabold text-[#1E3A5F]">
+                {selectedDate} ({targetChild.name})
+              </h3>
+            </div>
+
+            {isPast && (
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 font-extrabold text-xs">
+                  ⭐ Balance Neto: +{dayData?.netPoints || 0} pts
+                </span>
+                {((dayData?.penaltiesList?.length || 0) > 0 || (dayData?.penalties || 0) > 0) && (
+                  <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-800 font-extrabold text-xs">
+                    ⚠️ Sanciones registradas
+                  </span>
+                )}
+              </div>
+            )}
+
+            {isToday && (
+              <div className="flex items-center gap-2">
+                <ChunkyButton
+                  variant="sky"
+                  size="sm"
+                  onClick={() => setIsScheduleModalOpen(true)}
+                  className="text-xs font-bold"
+                >
+                  <Plus size={14} /> Agregar Tarea Hoy
+                </ChunkyButton>
+                <button
+                  type="button"
+                  onClick={() => setActiveParentTab('child_control')}
+                  className="px-3 py-1.5 rounded-squircle-sm bg-white border border-sky-300 text-sky-800 text-xs font-bold hover:bg-sky-50 flex items-center gap-1 transition"
+                >
+                  <span>Control Día a Día</span>
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+            )}
+
+            {isFuture && (
+              <div className="flex flex-wrap items-center gap-2">
+                <ChunkyButton
+                  variant="sky"
+                  size="sm"
+                  onClick={() => {
+                    setQuickPickerMode(null);
+                    setIsScheduleModalOpen(true);
+                  }}
+                  className="text-xs font-bold"
+                >
+                  <Plus size={14} /> Programar Tarea
+                </ChunkyButton>
+                <button
+                  type="button"
+                  onClick={() => setQuickPickerMode(m => m === 'library' ? null : 'library')}
+                  className={`px-3 py-1.5 rounded-squircle-sm border text-xs font-bold flex items-center gap-1 transition ${
+                    quickPickerMode === 'library'
+                      ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]'
+                      : 'bg-white text-[#1E3A5F] border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <BookOpen size={13} /> Desde Biblioteca
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickPickerMode(m => m === 'routine' ? null : 'routine')}
+                  className={`px-3 py-1.5 rounded-squircle-sm border text-xs font-bold flex items-center gap-1 transition ${
+                    quickPickerMode === 'routine'
+                      ? 'bg-amber-500 text-white border-amber-600'
+                      : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
+                  }`}
+                >
+                  <Rocket size={13} /> Programar Rutina
+                </button>
+              </div>
             )}
           </div>
-        </div>
 
-        {/* Tareas del Día y Botones de Corrección */}
-        <div className="space-y-3">
-          <p className="text-xs font-extrabold text-[#1E3A5F] uppercase tracking-wider">
-            Tareas Realizadas vs Omitidas:
-          </p>
+          {scheduleFeedback && (
+            <div className="mb-4 p-2.5 rounded-squircle-sm bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold">
+              ✅ {scheduleFeedback}
+            </div>
+          )}
 
-          {dayData?.tasks?.map(task => {
-            const isApproved = task.status === 'approved';
-            const isUnreviewed = task.status === 'unreviewed';
-            const isIncompleteRevoked = task.status === 'incomplete_revoked';
+          {/* MODO FUTURO: Selector rápido de Biblioteca o Rutinas */}
+          {isFuture && quickPickerMode === 'library' && (
+            <div className="mb-4 p-3 rounded-squircle-sm bg-white border-2 border-sky-200 space-y-2">
+              <p className="text-xs font-extrabold text-[#1E3A5F]">
+                Elige una tarea de la Biblioteca para programar el {selectedDate}:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                {(data.masterTasks || []).map(mt => (
+                  <button
+                    key={mt.id}
+                    type="button"
+                    onClick={() => handleScheduleFromMaster(mt)}
+                    className="p-2 rounded-squircle-sm border border-slate-200 hover:border-sky-400 hover:bg-sky-50 text-left flex items-center justify-between gap-2 transition text-xs"
+                  >
+                    <span className="font-bold text-[#1E3A5F] flex items-center gap-1.5">
+                      <span>{mt.iconSvg || '🎯'}</span>
+                      <span>{mt.title}</span>
+                    </span>
+                    <span className="font-extrabold text-amber-700 shrink-0">+{mt.defaultPoints}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-            const resolutionLabels = {
-              repair_task: 'Tarea de reparación (0 pts)',
-              revoke_coupon: 'Cupón eliminado',
-              deduct_points: 'Puntos descontados',
-              no_penalty: 'Sin penalización'
-            };
+          {isFuture && quickPickerMode === 'routine' && (
+            <div className="mb-4 p-3 rounded-squircle-sm bg-white border-2 border-amber-200 space-y-2">
+              <p className="text-xs font-extrabold text-[#1E3A5F]">
+                Elige una rutina para programar el {selectedDate}:
+              </p>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                {(data.masterRoutines || []).map(r => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => handleScheduleFromRoutine(r)}
+                    className="w-full p-2.5 rounded-squircle-sm border border-slate-200 hover:border-amber-400 hover:bg-amber-50 text-left flex items-center justify-between gap-2 transition text-xs"
+                  >
+                    <span className="font-bold text-[#1E3A5F] flex items-center gap-2">
+                      <span className="text-lg">{r.icon || '🚀'}</span>
+                      <span>{r.title}</span>
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {(r.tasks || []).length} tareas
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-            return (
-              <div
-                key={task.id}
-                className={`p-3.5 rounded-squircle-sm border-2 flex items-center justify-between gap-3 ${
-                  isApproved
-                    ? 'bg-emerald-50/50 border-emerald-200'
-                    : isUnreviewed
-                    ? 'bg-orange-50/60 border-orange-300'
-                    : 'bg-rose-50/50 border-rose-200'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  {isApproved ? (
-                    <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-                  ) : (
-                    <XCircle size={18} className={isUnreviewed ? 'text-orange-500 shrink-0' : 'text-rose-500 shrink-0'} />
-                  )}
-                  <div>
-                    <h5 className="font-bold text-sm text-[#1E3A5F]">
-                      {task.title}
-                    </h5>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                      <span className="font-bold text-amber-700">+{task.points} pts</span>
-                      <span>•</span>
-                      <span>
-                        {isApproved
-                          ? `Aprobado por ${task.approvedBy || 'Papás'}`
-                          : isUnreviewed
-                          ? `Marcada por el niño (${task.completedAt || 'sin hora'}) — Sin revisar`
-                          : isIncompleteRevoked
-                          ? 'Mal realizada / Incompleta'
-                          : 'No realizada'}
+          {/* MODO FUTURO: Tareas preprogramadas + vista previa recurrentes */}
+          {isFuture && (
+            <div className="space-y-5">
+              <div className="space-y-2.5">
+                <p className="text-xs font-extrabold text-indigo-800 uppercase tracking-wider">
+                  Tareas Preprogramadas para esta fecha ({scheduledForSelected.length}):
+                </p>
+
+                {scheduledForSelected.length === 0 ? (
+                  <p className="text-xs text-slate-500 italic bg-white p-3 rounded-squircle-sm border border-dashed border-slate-300">
+                    No hay tareas adicionales preprogramadas para el {selectedDate}. Usa los botones de arriba para programar una tarea o rutina.
+                  </p>
+                ) : (
+                  scheduledForSelected.map(st => (
+                    <div
+                      key={st.id}
+                      className="p-3.5 rounded-squircle-sm border-2 border-indigo-200 bg-white flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-xl">{st.iconSvg || '⭐'}</span>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h5 className="font-bold text-sm text-[#1E3A5F]">{st.title}</h5>
+                            {st.isMandatory && (
+                              <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">
+                                🔒 Obligatoria
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span className="font-bold text-amber-700">+{st.points} pts</span>
+                            {st.note && <span>• {st.note}</span>}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => removeScheduledTask(st.id)}
+                        className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                        title="Quitar tarea programada"
+                        aria-label={`Quitar tarea programada ${st.title}`}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <p className="text-xs font-extrabold text-slate-600 uppercase tracking-wider">
+                  🔄 Tareas Recurrentes Previstas ({recurringForSelected.length}):
+                </p>
+
+                {recurringForSelected.length === 0 ? (
+                  <p className="text-xs text-slate-400 italic">
+                    Ninguna tarea recurrente aplica a esta fecha.
+                  </p>
+                ) : (
+                  recurringForSelected.map(({ masterTask, rule }) => (
+                    <div
+                      key={masterTask.id}
+                      className="p-3 rounded-squircle-sm border border-slate-200 bg-slate-50/80 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-lg">{masterTask.iconSvg || '🎯'}</span>
+                        <div>
+                          <span className="font-bold text-[#1E3A5F] block">{masterTask.title}</span>
+                          <span className="text-[11px] text-slate-500">
+                            {rule.scheduleText || 'Recurrente'} • +{masterTask.defaultPoints} pts
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold text-sky-700 bg-sky-100 px-2 py-0.5 rounded-full">
+                        Automática
                       </span>
-                      {task.isRetroactivelyModified && (
-                        <span className="text-purple-600 font-bold bg-purple-100 px-1.5 rounded">
-                          Modificado
-                        </span>
-                      )}
-                      {isIncompleteRevoked && task.resolutionType && (
-                        <span className="text-rose-700 font-bold bg-rose-100 px-1.5 rounded">
-                          {resolutionLabels[task.resolutionType] || task.resolutionType}
-                        </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* MODO HOY: Tareas en vivo de todayAssignments */}
+          {isToday && (
+            <div className="space-y-2.5">
+              <p className="text-xs font-extrabold text-[#1E3A5F] uppercase tracking-wider">
+                Tareas de Hoy ({todayTasks.length}):
+              </p>
+
+              {todayTasks.length === 0 ? (
+                <p className="text-xs text-slate-500 italic">
+                  No hay tareas asignadas hoy para {targetChild.name}.
+                </p>
+              ) : (
+                todayTasks.map(task => {
+                  const isApproved = task.status === 'approved';
+                  const isRequested = task.status === 'requested';
+                  return (
+                    <div
+                      key={task.id}
+                      className={`p-3.5 rounded-squircle-sm border-2 flex items-center justify-between gap-3 ${
+                        isApproved
+                          ? 'bg-emerald-50/50 border-emerald-200'
+                          : isRequested
+                          ? 'bg-amber-50/60 border-amber-300'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        {isApproved ? (
+                          <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+                        ) : (
+                          <Clock size={18} className={isRequested ? 'text-amber-500 shrink-0' : 'text-slate-400 shrink-0'} />
+                        )}
+                        <div>
+                          <h5 className="font-bold text-sm text-[#1E3A5F]">{task.title}</h5>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span className="font-bold text-amber-700">+{task.points} pts</span>
+                            <span>•</span>
+                            <span>
+                              {isApproved
+                                ? `Aprobada por ${task.approvedBy || 'Papás'}`
+                                : isRequested
+                                ? 'Esperando tu aprobación'
+                                : 'Pendiente'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {/* MODO PASADO: Auditoría completa existente */}
+          {isPast && (
+            <>
+              {/* Tareas del Día y Botones de Corrección */}
+              <div className="space-y-3">
+                <p className="text-xs font-extrabold text-[#1E3A5F] uppercase tracking-wider">
+                  Tareas Realizadas vs Omitidas:
+                </p>
+
+                {dayData?.tasks?.map(task => {
+                  const isApproved = task.status === 'approved';
+                  const isUnreviewed = task.status === 'unreviewed';
+                  const isIncompleteRevoked = task.status === 'incomplete_revoked';
+
+                  const resolutionLabels = {
+                    repair_task: 'Tarea de reparación (0 pts)',
+                    revoke_coupon: 'Cupón eliminado',
+                    deduct_points: 'Puntos descontados',
+                    no_penalty: 'Sin penalización'
+                  };
+
+                  return (
+                    <div
+                      key={task.id}
+                      className={`p-3.5 rounded-squircle-sm border-2 flex items-center justify-between gap-3 ${
+                        isApproved
+                          ? 'bg-emerald-50/50 border-emerald-200'
+                          : isUnreviewed
+                          ? 'bg-orange-50/60 border-orange-300'
+                          : 'bg-rose-50/50 border-rose-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        {isApproved ? (
+                          <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+                        ) : (
+                          <XCircle size={18} className={isUnreviewed ? 'text-orange-500 shrink-0' : 'text-rose-500 shrink-0'} />
+                        )}
+                        <div>
+                          <h5 className="font-bold text-sm text-[#1E3A5F]">
+                            {task.title}
+                          </h5>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span className="font-bold text-amber-700">+{task.points} pts</span>
+                            <span>•</span>
+                            <span>
+                              {isApproved
+                                ? `Aprobado por ${task.approvedBy || 'Papás'}`
+                                : isUnreviewed
+                                ? `Marcada por el niño (${task.completedAt || 'sin hora'}) — Sin revisar`
+                                : isIncompleteRevoked
+                                ? 'Mal realizada / Incompleta'
+                                : 'No realizada'}
+                            </span>
+                            {task.isRetroactivelyModified && (
+                              <span className="text-purple-600 font-bold bg-purple-100 px-1.5 rounded">
+                                Modificado
+                              </span>
+                            )}
+                            {isIncompleteRevoked && task.resolutionType && (
+                              <span className="text-rose-700 font-bold bg-rose-100 px-1.5 rounded">
+                                {resolutionLabels[task.resolutionType] || task.resolutionType}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Retroactive Action Button */}
+                      {isApproved ? (
+                        <button
+                          onClick={() => setRevokeModalTask(task)}
+                          className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition bg-white border-rose-300 text-rose-700 hover:bg-rose-50"
+                          title="Reportar como mal realizada o incompleta (4 opciones)"
+                        >
+                          <RefreshCw size={13} />
+                          <span>Modificar Validación / Desmarcar (-{task.points})</span>
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => modifyPastTaskValidation(selectedDate, targetChild.id, task.id)}
+                          className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition bg-emerald-500 border-emerald-600 text-white hover:bg-emerald-600"
+                          title="Validar tarea como realizada y acreditar puntos hoy"
+                        >
+                          <RefreshCw size={13} />
+                          <span>Validar como Realizada Ahora (+{task.points})</span>
+                        </button>
                       )}
                     </div>
-                  </div>
-                </div>
+                  );
+                })}
 
-                {/* Retroactive Action Button */}
-                {isApproved ? (
-                  <button
-                    onClick={() => setRevokeModalTask(task)}
-                    className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition bg-white border-rose-300 text-rose-700 hover:bg-rose-50"
-                    title="Reportar como mal realizada o incompleta (4 opciones)"
-                  >
-                    <RefreshCw size={13} />
-                    <span>Modificar Validación / Desmarcar (-{task.points})</span>
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => modifyPastTaskValidation(selectedDate, targetChild.id, task.id)}
-                    className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition bg-emerald-500 border-emerald-600 text-white hover:bg-emerald-600"
-                    title="Validar tarea como realizada y acreditar puntos hoy"
-                  >
-                    <RefreshCw size={13} />
-                    <span>Validar como Realizada Ahora (+{task.points})</span>
-                  </button>
+                {(!dayData?.tasks || dayData.tasks.length === 0) && (
+                  <p className="text-xs text-slate-400 italic">No hay registros de tareas en esta fecha.</p>
                 )}
               </div>
-            );
-          })}
 
-          {(!dayData?.tasks || dayData.tasks.length === 0) && (
-            <p className="text-xs text-slate-400 italic">No hay registros de tareas en esta fecha.</p>
+              {/* Bonos Especiales en esta Fecha */}
+              {dayData?.bonuses && dayData.bonuses.length > 0 && (
+                <div className="mt-5 pt-4 border-t border-slate-200 space-y-3">
+                  <p className="text-xs font-extrabold text-amber-700 uppercase tracking-wider">
+                    Bonos Rápidos Especiales en esta Fecha:
+                  </p>
+
+                  {dayData.bonuses.map(b => (
+                    <div
+                      key={b.id}
+                      className="p-3.5 rounded-squircle-sm border-2 border-amber-200 bg-amber-50/40 flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <h5 className="font-bold text-sm text-[#1E3A5F]">
+                          ⭐ {b.reason || 'Bono especial'}
+                        </h5>
+                        <p className="text-[11px] text-slate-500">
+                          Puntos: <strong className="text-amber-700">+{b.points} pts</strong> • {b.timestamp ? new Date(b.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                        </p>
+                      </div>
+
+                      {b.isReversed ? (
+                        <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-squircle-sm border border-slate-200">
+                          ↩️ Bono Anulado (-{b.points} pts)
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => revertPastBonusOrPenalty(selectedDate, targetChild.id, b.id, 'bonus')}
+                          className="px-3 py-1.5 rounded-squircle-sm bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
+                        >
+                          <RotateCcw size={13} />
+                          <span>Anular Bono (-{b.points})</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Sanciones Disciplinarias en esta Fecha */}
+              {dayData?.penaltiesList && dayData.penaltiesList.length > 0 && (
+                <div className="mt-5 pt-4 border-t border-slate-200 space-y-3">
+                  <p className="text-xs font-extrabold text-rose-700 uppercase tracking-wider">
+                    Sanciones Disciplinarias en esta Fecha:
+                  </p>
+
+                  {dayData.penaltiesList.map(p => (
+                    <div
+                      key={p.id}
+                      className="p-3.5 rounded-squircle-sm border-2 border-rose-200 bg-rose-50/40 flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <h5 className="font-bold text-sm text-[#1E3A5F]">
+                          ⚠️ {p.reason || 'Sanción disciplinaria'}
+                        </h5>
+                        <p className="text-[11px] text-slate-500">
+                          Descuento: <strong className="text-rose-700">{p.points} pts</strong> • {p.timestamp ? new Date(p.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                        </p>
+                      </div>
+
+                      {p.isReversed ? (
+                        <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-squircle-sm border border-slate-200">
+                          ↩️ Sanción Anulada (+{Math.abs(p.points)} pts devueltos)
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => revertPastBonusOrPenalty(selectedDate, targetChild.id, p.id, 'penalty')}
+                          className="px-3 py-1.5 rounded-squircle-sm bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
+                        >
+                          <RotateCcw size={13} />
+                          <span>Anular Sanción (+{Math.abs(p.points)})</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Premios Canjeados y Reembolsos */}
+              {dayData?.redemptions && dayData.redemptions.length > 0 && (
+                <div className="mt-5 pt-4 border-t border-slate-200 space-y-3">
+                  <p className="text-xs font-extrabold text-purple-900 uppercase tracking-wider">
+                    Canjes de Premios en esta Fecha:
+                  </p>
+
+                  {dayData.redemptions.map(red => (
+                    <div
+                      key={red.id}
+                      className="p-3.5 rounded-squircle-sm border-2 border-purple-200 bg-purple-50/40 flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <h5 className="font-bold text-sm text-[#1E3A5F]">
+                          🎁 {red.rewardTitle}
+                        </h5>
+                        <p className="text-[11px] text-slate-500">
+                          Costo: <strong className="text-purple-700">-{red.pointsCost} pts</strong> • {red.redeemedAt}
+                        </p>
+                      </div>
+
+                      {red.isRefunded ? (
+                        <span className="text-xs font-bold text-purple-700 bg-purple-100 px-3 py-1.5 rounded-squircle-sm border border-purple-200">
+                          ↩️ Reembolsado (+{red.pointsCost} pts devueltos)
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => refundPastRedemption(selectedDate, targetChild.id, red.id)}
+                          className="px-3 py-1.5 rounded-squircle-sm bg-white border border-purple-300 text-purple-800 hover:bg-purple-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
+                        >
+                          <RotateCcw size={13} />
+                          <span>Anular y Reembolsar Canje (+{red.pointsCost})</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
-        </div>
 
-        {/* Bonos Especiales en esta Fecha */}
-        {dayData?.bonuses && dayData.bonuses.length > 0 && (
-          <div className="mt-5 pt-4 border-t border-slate-200 space-y-3">
-            <p className="text-xs font-extrabold text-amber-700 uppercase tracking-wider">
-              Bonos Rápidos Especiales en esta Fecha:
-            </p>
-
-            {dayData.bonuses.map(b => (
-              <div
-                key={b.id}
-                className="p-3.5 rounded-squircle-sm border-2 border-amber-200 bg-amber-50/40 flex items-center justify-between gap-3"
-              >
-                <div>
-                  <h5 className="font-bold text-sm text-[#1E3A5F]">
-                    ⭐ {b.reason || 'Bono especial'}
-                  </h5>
-                  <p className="text-[11px] text-slate-500">
-                    Puntos: <strong className="text-amber-700">+{b.points} pts</strong> • {b.timestamp ? new Date(b.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-                  </p>
-                </div>
-
-                {b.isReversed ? (
-                  <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-squircle-sm border border-slate-200">
-                    ↩️ Bono Anulado (-{b.points} pts)
-                  </span>
-                ) : (
-                  <button
-                    onClick={() => revertPastBonusOrPenalty(selectedDate, targetChild.id, b.id, 'bonus')}
-                    className="px-3 py-1.5 rounded-squircle-sm bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
-                  >
-                    <RotateCcw size={13} />
-                    <span>Anular Bono (-{b.points})</span>
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Sanciones Disciplinarias en esta Fecha */}
-        {dayData?.penaltiesList && dayData.penaltiesList.length > 0 && (
-          <div className="mt-5 pt-4 border-t border-slate-200 space-y-3">
-            <p className="text-xs font-extrabold text-rose-700 uppercase tracking-wider">
-              Sanciones Disciplinarias en esta Fecha:
-            </p>
-
-            {dayData.penaltiesList.map(p => (
-              <div
-                key={p.id}
-                className="p-3.5 rounded-squircle-sm border-2 border-rose-200 bg-rose-50/40 flex items-center justify-between gap-3"
-              >
-                <div>
-                  <h5 className="font-bold text-sm text-[#1E3A5F]">
-                    ⚠️ {p.reason || 'Sanción disciplinaria'}
-                  </h5>
-                  <p className="text-[11px] text-slate-500">
-                    Descuento: <strong className="text-rose-700">{p.points} pts</strong> • {p.timestamp ? new Date(p.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-                  </p>
-                </div>
-
-                {p.isReversed ? (
-                  <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-squircle-sm border border-slate-200">
-                    ↩️ Sanción Anulada (+{Math.abs(p.points)} pts devueltos)
-                  </span>
-                ) : (
-                  <button
-                    onClick={() => revertPastBonusOrPenalty(selectedDate, targetChild.id, p.id, 'penalty')}
-                    className="px-3 py-1.5 rounded-squircle-sm bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
-                  >
-                    <RotateCcw size={13} />
-                    <span>Anular Sanción (+{Math.abs(p.points)})</span>
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Premios Canjeados y Reembolsos */}
-        {dayData?.redemptions && dayData.redemptions.length > 0 && (
-          <div className="mt-5 pt-4 border-t border-slate-200 space-y-3">
-            <p className="text-xs font-extrabold text-purple-900 uppercase tracking-wider">
-              Canjes de Premios en esta Fecha:
-            </p>
-
-            {dayData.redemptions.map(red => (
-              <div
-                key={red.id}
-                className="p-3.5 rounded-squircle-sm border-2 border-purple-200 bg-purple-50/40 flex items-center justify-between gap-3"
-              >
-                <div>
-                  <h5 className="font-bold text-sm text-[#1E3A5F]">
-                    🎁 {red.rewardTitle}
-                  </h5>
-                  <p className="text-[11px] text-slate-500">
-                    Costo: <strong className="text-purple-700">-{red.pointsCost} pts</strong> • {red.redeemedAt}
-                  </p>
-                </div>
-
-                {red.isRefunded ? (
-                  <span className="text-xs font-bold text-purple-700 bg-purple-100 px-3 py-1.5 rounded-squircle-sm border border-purple-200">
-                    ↩️ Reembolsado (+{red.pointsCost} pts devueltos)
-                  </span>
-                ) : (
-                  <button
-                    onClick={() => refundPastRedemption(selectedDate, targetChild.id, red.id)}
-                    className="px-3 py-1.5 rounded-squircle-sm bg-white border border-purple-300 text-purple-800 hover:bg-purple-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
-                  >
-                    <RotateCcw size={13} />
-                    <span>Anular y Reembolsar Canje (+{red.pointsCost})</span>
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-      </GlassCard>
+        </GlassCard>
+      </div>
 
       {/* Modal unificado de 4 opciones ante tarea mal realizada / incompleta */}
       <RevokeTaskModal
@@ -417,6 +817,14 @@ export const ParentCalendarAudit = () => {
         dateStr={selectedDate}
         childId={targetChild.id}
         task={revokeModalTask}
+      />
+
+      {/* Modal para agregar tarea en hoy o preprogramar en fecha futura */}
+      <QuickTaskModal
+        isOpen={isScheduleModalOpen}
+        onClose={() => setIsScheduleModalOpen(false)}
+        childId={targetChild.id}
+        targetDate={selectedDate}
       />
 
     </div>

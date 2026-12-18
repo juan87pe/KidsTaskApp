@@ -1,32 +1,49 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
 
-export const QuickTaskModal = ({ isOpen, onClose, childId }) => {
-  const { addQuickTaskToChildDay, data } = useApp();
+export const QuickTaskModal = ({ isOpen, onClose, childId, targetDate = null }) => {
+  const { addQuickTaskToChildDay, scheduleTaskForDate, getTodayStr, data } = useApp();
   const [title, setTitle] = useState('');
   const [points, setPoints] = useState(20);
   const [isMandatory, setIsMandatory] = useState(false);
   const [iconSvg, setIconSvg] = useState('⭐');
   const [note, setNote] = useState('');
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setTitle('');
+    setPoints(20);
+    setIsMandatory(false);
+    setIconSvg('⭐');
+    setNote('');
+  }, [isOpen, childId, targetDate]);
+
   if (!isOpen) return null;
 
+  const todayStr = getTodayStr ? getTodayStr() : new Date().toISOString().slice(0, 10);
+  const isFutureDate = Boolean(targetDate && targetDate > todayStr);
   const child = data.children.find(c => c.id === childId) || data.children[0];
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!title.trim()) return;
 
-    addQuickTaskToChildDay(childId, {
+    const payload = {
       title: title.trim(),
       points: Math.max(isMandatory ? 0 : 1, Number(points) || 0),
       isMandatory,
       approvalMode: 'kid_request',
       iconSvg,
       note: note.trim()
-    });
+    };
+
+    if (isFutureDate && scheduleTaskForDate) {
+      scheduleTaskForDate(childId, targetDate, payload);
+    } else {
+      addQuickTaskToChildDay(childId, payload);
+    }
 
     onClose();
   };
@@ -35,8 +52,8 @@ export const QuickTaskModal = ({ isOpen, onClose, childId }) => {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`➕ Tarea Rápida para ${child.name}`}
-      subtitle="Asigna una actividad puntual única solo para el día de hoy"
+      title={isFutureDate ? `📅 Programar Tarea para ${child.name}` : `➕ Tarea Rápida para ${child.name}`}
+      subtitle={isFutureDate ? `Preprogramada para el ${targetDate}` : 'Asigna una actividad puntual única solo para el día de hoy'}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
@@ -121,7 +138,7 @@ export const QuickTaskModal = ({ isOpen, onClose, childId }) => {
             type="submit"
             className="text-xs font-bold"
           >
-            Asignar a Hoy
+            {isFutureDate ? `Programar para ${targetDate}` : 'Asignar a Hoy'}
           </ChunkyButton>
         </div>
       </form>
