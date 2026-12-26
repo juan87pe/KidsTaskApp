@@ -33,6 +33,18 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     });
   };
 
+  const unlockAuditEdit = async () => {
+    const unlockBtn = screen.getByRole('button', { name: /Habilitar Edición de Auditoría/i });
+    fireEvent.click(unlockBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sí, habilitar edición/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, habilitar edición/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Bloquear Edición/i })).toBeInTheDocument();
+    });
+  };
+
   it('Escenario 1: Validación retroactiva de una tarea olvidada [REQ-CAL-003]', async () => {
     render(
       <AppProvider>
@@ -55,7 +67,8 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     const taskContainer = taskTitle.closest('div[class*="rounded-squircle-sm"]');
     expect(within(taskContainer).getByText('No realizada')).toBeInTheDocument();
 
-    // Cuando el padre pulsa "Validar como Realizada Ahora (+20)"
+    // Cuando el padre habilita edición de auditoría y pulsa "Validar como Realizada Ahora (+20)"
+    await unlockAuditEdit();
     const validateBtn = within(taskContainer).getByRole('button', {
       name: /Validar como Realizada Ahora/i
     });
@@ -99,7 +112,8 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     const taskContainer = taskTitle.closest('div[class*="rounded-squircle-sm"]');
     expect(within(taskContainer).getByText(/Aprobado por/i)).toBeInTheDocument();
 
-    // Cuando el padre pulsa "Modificar Validación / Desmarcar (-20)" se abre el modal de 4 opciones
+    // Cuando el padre habilita edición y pulsa "Modificar Validación / Desmarcar (-20)" se abre el modal de 4 opciones
+    await unlockAuditEdit();
     const revokeBtn = within(taskContainer).getByRole('button', {
       name: /Modificar Validación \/ Desmarcar/i
     });
@@ -139,7 +153,8 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
       expect(screen.getByText(/30 mins de Consola/i)).toBeInTheDocument();
     });
 
-    // Cuando el padre pulsa "Anular y Reembolsar Canje (+100)" y confirma en el modal
+    // Cuando el padre habilita edición, pulsa "Anular y Reembolsar Canje (+100)" y confirma en el modal
+    await unlockAuditEdit();
     const refundBtn = screen.getByRole('button', {
       name: /Anular y Reembolsar Canje \(\+100\)/i
     });
@@ -247,7 +262,8 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     expect(screen.getByText('Sanciones Disciplinarias en esta Fecha:')).toBeInTheDocument();
     expect(screen.getByText(/Discusión por control remoto/i)).toBeInTheDocument();
 
-    // Cuando el padre pulsa "Anular Sanción (+10)" y confirma en el modal
+    // Cuando el padre habilita edición, pulsa "Anular Sanción (+10)" y confirma en el modal
+    await unlockAuditEdit();
     const revertBtn = screen.getByRole('button', { name: /Anular Sanción \(\+10\)/i });
     fireEvent.click(revertBtn);
     await waitFor(() => {
@@ -374,6 +390,7 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     await waitFor(() => {
       expect(screen.getByText('2026-08-25 (Mateo)')).toBeInTheDocument();
     });
+    await unlockAuditEdit();
     const bedContainer = screen.getByText('Hacer la cama').closest('div[class*="rounded-squircle-sm"]');
     fireEvent.click(within(bedContainer).getByRole('button', { name: /Modificar Validación \/ Desmarcar/i }));
     await waitFor(() => {
@@ -393,6 +410,7 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     await waitFor(() => {
       expect(screen.getByText('2026-08-24 (Mateo)')).toBeInTheDocument();
     });
+    await unlockAuditEdit();
     const roomContainer = screen.getByText('Ordenar habitación').closest('div[class*="rounded-squircle-sm"]');
     fireEvent.click(within(roomContainer).getByRole('button', { name: /Validar como Realizada Ahora/i }));
 
@@ -798,6 +816,87 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
       expect(screen.getByText(/2026-07-15 \(Sofía\)/i)).toBeInTheDocument();
       expect(screen.getByText(/Julio 2026/i)).toBeInTheDocument();
       expect(screen.getByText('Ordenar escritorio')).toBeInTheDocument();
+    });
+  });
+
+  it('Escenario 14: Candado de edición en auditoría de días pasados y toast Deshacer en reembolso / anulación [REQ-CAL-005] [REQ-CAL-006] [REQ-CAL-012]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentCalendar();
+
+    // Navegar a 2026-08-24 (Mateo): botones deshabilitados por defecto
+    fireEvent.click(screen.getByRole('button', { name: /24 Ago 2026/i }));
+    await waitFor(() => {
+      expect(screen.getByText('2026-08-24 (Mateo)')).toBeInTheDocument();
+    });
+
+    const refundBtnLocked = screen.getByRole('button', { name: /Anular y Reembolsar Canje \(\+100\)/i });
+    const validateBtnLocked = screen.getByRole('button', { name: /Validar como Realizada Ahora/i });
+    expect(refundBtnLocked).toBeDisabled();
+    expect(validateBtnLocked).toBeDisabled();
+
+    // Habilitar edición con confirmación
+    await unlockAuditEdit();
+    expect(screen.getByRole('button', { name: /Anular y Reembolsar Canje \(\+100\)/i })).not.toBeDisabled();
+
+    // Reembolsar canje y pulsar "Deshacer" en el toast
+    const beforePoints = appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints;
+    const beforeTxCount = appContextValue.data.transactions.length;
+    fireEvent.click(screen.getByRole('button', { name: /Anular y Reembolsar Canje \(\+100\)/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sí, reembolsar canje/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, reembolsar canje/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/↩️ Reembolsado \(\+100 pts devueltos\)/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Deshacer/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Deshacer/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Anular y Reembolsar Canje \(\+100\)/i })).toBeInTheDocument();
+      expect(appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints).toBe(beforePoints);
+      // Append-only: el historial nunca perdió transacciones (agregó reembolso + asiento compensatorio)
+      expect(appContextValue.data.transactions.length).toBeGreaterThan(beforeTxCount);
+    });
+
+    // Al cambiar de fecha (2026-08-23), vuelve a bloquearse automáticamente
+    fireEvent.click(screen.getByRole('button', { name: /23 Ago 2026/i }));
+    await waitFor(() => {
+      expect(screen.getByText('2026-08-23 (Mateo)')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /Habilitar Edición de Auditoría/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Anular Sanción \(\+10\)/i })).toBeDisabled();
+
+    // Habilitar edición, anular sanción y deshacer desde el toast
+    await unlockAuditEdit();
+    fireEvent.click(screen.getByRole('button', { name: /Anular Sanción \(\+10\)/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sí, anular sanción/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, anular sanción/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/↩️ Sanción Anulada \(\+10 pts devueltos\)/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Deshacer/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Deshacer/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Anular Sanción \(\+10\)/i })).toBeInTheDocument();
+      expect(screen.getByText(/⭐ Balance Neto: \+10 pts/i)).toBeInTheDocument();
     });
   });
 });

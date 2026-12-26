@@ -2159,34 +2159,38 @@ export const AppProvider = ({ children }) => {
   };
 
   const refundPastRedemption = (dateStr, childId, redemptionId) => {
-    if (activeRole !== 'parent') return;
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const currentDayData = data.calendarHistory?.[dateStr]?.[childId];
+    const existing = (currentDayData?.redemptions || []).find(r => r.id === redemptionId);
+    if (!existing || existing.isRefunded) return { ok: false, error: 'Canje no disponible para reembolso.' };
+
+    const refundTxId = `tx-refund-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+    const revokedCouponIds = (data.coupons || [])
+      .filter(c => c.sourceRefId === redemptionId && c.status === 'active')
+      .map(c => c.id);
+    const refundPoints = existing.pointsCost;
+    const rewardTitle = existing.rewardTitle;
+
     setData(prev => {
       const dayData = prev.calendarHistory[dateStr]?.[childId];
       if (!dayData) return prev;
 
-      const existing = (dayData.redemptions || []).find(r => r.id === redemptionId);
-      if (!existing || existing.isRefunded) return prev;
+      const prevExisting = (dayData.redemptions || []).find(r => r.id === redemptionId);
+      if (!prevExisting || prevExisting.isRefunded) return prev;
 
-      let refundPoints = 0;
-      let targetRedemption = null;
-      const updatedRedemptions = (dayData.redemptions || []).map(r => {
-        if (r.id === redemptionId) {
-          targetRedemption = r;
-          refundPoints = r.pointsCost;
-          return { ...r, isRefunded: true };
-        }
-        return r;
-      });
+      const updatedRedemptions = (dayData.redemptions || []).map(r =>
+        r.id === redemptionId ? { ...r, isRefunded: true } : r
+      );
 
       const todayStr = getTodayStr();
       const actorName = activeTutor?.name || 'Papás';
       const refundTx = {
-        id: `tx-refund-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        id: refundTxId,
         familyId: prev.family?.id || 'fam-1',
         childId,
         type: 'refund_reversal',
-        points: refundPoints,
-        reason: `Reembolso de canje: ${targetRedemption.rewardTitle} (${dateStr})`,
+        points: prevExisting.pointsCost,
+        reason: `Reembolso de canje: ${prevExisting.rewardTitle} (${dateStr})`,
         date: todayStr,
         timestamp: new Date().toISOString(),
         actor: actorName,
@@ -2207,8 +2211,9 @@ export const AppProvider = ({ children }) => {
       });
 
       // Si el canje generó un cupón aún activo, anularlo también para evitar doble uso
+      const revokedIdSet = new Set(revokedCouponIds);
       const updatedCoupons = (prev.coupons || []).map(c =>
-        c.sourceRefId === redemptionId && c.status === 'active'
+        (revokedIdSet.has(c.id) || (c.sourceRefId === redemptionId && c.status === 'active'))
           ? {
               ...c,
               status: 'revoked',
@@ -2235,44 +2240,132 @@ export const AppProvider = ({ children }) => {
         }
       }, todayStr);
     });
+
+    return { ok: true, refundTxId, revokedCouponIds, pointsCost: refundPoints, rewardTitle };
   };
 
-  const refundRedemption = (redemptionId, childId, dateStr) => {
-    refundPastRedemption(dateStr, childId, redemptionId);
-  };
-
-  const revertPastBonusOrPenalty = (dateStr, childId, itemId, itemType) => {
-    if (activeRole !== 'parent') return;
+  const undoRefundPastRedemption = (dateStr, childId, redemptionId, refundTxId, revokedCouponIds = []) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
     setData(prev => {
       const dayData = prev.calendarHistory[dateStr]?.[childId];
       if (!dayData) return prev;
 
-      let pointDelta = 0;
-      let reasonText = '';
+      const targetRedemption = (dayData.redemptions || []).find(r => r.id === redemptionId);
+      if (!targetRedemption || !targetRedemption.isRefunded) return prev;
+
+      const todayStr = getTodayStr();
+      const actorName = activeTutor?.name || 'Papás';
+      const revokedSet = new Set(revokedCouponIds || []);
+
+      const updatedRedemptions = (dayData.redemptions || []).map(r =>
+        r.id === redemptionId ? { ...r, isRefunded: false } : r
+      );
+
+      // Append-only: marcamos la tx de reembolso como revertida y emitimos asiento compensatorio
+      const undoTx = {
+        id: `tx-undo-refund-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        familyId: prev.family?.id || 'fam-1',
+        childId,
+        type: 'retroactive_adjustment',
+        points: -Math.abs(targetRedemption.pointsCost || 0),
+        reason: `Deshacer reembolso de canje: ${targetRedemption.rewardTitle} (${dateStr})`,
+        date: todayStr,
+        timestamp: new Date().toISOString(),
+        actor: actorName,
+        isReversed: false,
+        sourceRefId: refundTxId || redemptionId,
+        affectsTotalEarned: false
+      };
+
+      const updatedTransactions = (prev.transactions || []).map(tx => {
+        if (refundTxId && tx.id === refundTxId) {
+          return { ...tx, isReversed: true, reversedBy: actorName };
+        }
+        if (
+          tx.childId === childId &&
+          tx.type === 'reward_redemption' &&
+          tx.isReversed &&
+          tx.sourceRefId === redemptionId
+        ) {
+          return { ...tx, isReversed: false, reversedBy: null };
+        }
+        return tx;
+      });
+
+      const updatedCoupons = (prev.coupons || []).map(c =>
+        revokedSet.has(c.id) && c.status === 'revoked'
+          ? {
+              ...c,
+              status: 'active',
+              revokedAt: null,
+              revokedBy: null,
+              revocationReason: null
+            }
+          : c
+      );
+
+      return reconcileWithLedger({
+        ...prev,
+        coupons: updatedCoupons,
+        transactions: [...updatedTransactions, undoTx],
+        calendarHistory: {
+          ...prev.calendarHistory,
+          [dateStr]: {
+            ...prev.calendarHistory[dateStr],
+            [childId]: {
+              ...dayData,
+              redemptions: updatedRedemptions
+            }
+          }
+        }
+      }, todayStr);
+    });
+
+    return { ok: true };
+  };
+
+  const refundRedemption = (redemptionId, childId, dateStr) => {
+    return refundPastRedemption(dateStr, childId, redemptionId);
+  };
+
+  const revertPastBonusOrPenalty = (dateStr, childId, itemId, itemType) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    if (itemType !== 'bonus' && itemType !== 'penalty') return { ok: false };
+
+    const currentDayData = data.calendarHistory?.[dateStr]?.[childId];
+    const sourceList = itemType === 'bonus' ? currentDayData?.bonuses : currentDayData?.penaltiesList;
+    const currentItem = (sourceList || []).find(item => item.id === itemId);
+    if (!currentItem || currentItem.isReversed) return { ok: false };
+
+    const revertTxId = `tx-revert-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+    const pointDelta = itemType === 'bonus' ? -Math.abs(currentItem.points) : Math.abs(currentItem.points);
+    const todayStr = getTodayStr();
+    const txDate = itemType === 'bonus' ? dateStr : todayStr;
+    const itemLabel = currentItem.reason || (itemType === 'bonus' ? 'Bono' : 'Sanción');
+
+    setData(prev => {
+      const dayData = prev.calendarHistory[dateStr]?.[childId];
+      if (!dayData) return prev;
+
       let updatedBonuses = dayData.bonuses || [];
       let updatedPenaltiesList = dayData.penaltiesList || [];
       const actorName = activeTutor?.name || 'Papás';
+      let reasonText = '';
 
       if (itemType === 'bonus') {
         const targetBonus = updatedBonuses.find(b => b.id === itemId);
         if (!targetBonus || targetBonus.isReversed) return prev;
-        pointDelta = -Math.abs(targetBonus.points);
         reasonText = `Anulación de bono: ${targetBonus.reason || 'Bono'} (${dateStr})`;
         updatedBonuses = updatedBonuses.map(b => b.id === itemId ? { ...b, isReversed: true, reversedBy: actorName } : b);
-      } else if (itemType === 'penalty') {
+      } else {
         const targetPenalty = updatedPenaltiesList.find(p => p.id === itemId);
         if (!targetPenalty || targetPenalty.isReversed) return prev;
-        pointDelta = Math.abs(targetPenalty.points);
         reasonText = `Anulación de sanción: ${targetPenalty.reason || 'Sanción'} (${dateStr})`;
         updatedPenaltiesList = updatedPenaltiesList.map(p => p.id === itemId ? { ...p, isReversed: true, reversedBy: actorName } : p);
-      } else {
-        return prev;
       }
 
-      const todayStr = getTodayStr();
-      const txDate = itemType === 'bonus' ? dateStr : todayStr;
       const revertTx = {
-        id: `tx-revert-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        id: revertTxId,
         familyId: prev.family?.id || 'fam-1',
         childId,
         type: 'retroactive_adjustment',
@@ -2310,6 +2403,87 @@ export const AppProvider = ({ children }) => {
         }
       }, todayStr);
     });
+
+    return { ok: true, revertTxId, pointDelta, txDate, itemLabel };
+  };
+
+  const undoRevertPastBonusOrPenalty = (dateStr, childId, itemId, itemType, revertTxId, pointDelta, txDate) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    if (itemType !== 'bonus' && itemType !== 'penalty') return { ok: false };
+
+    setData(prev => {
+      const dayData = prev.calendarHistory[dateStr]?.[childId];
+      if (!dayData) return prev;
+
+      const actorName = activeTutor?.name || 'Papás';
+      let updatedBonuses = dayData.bonuses || [];
+      let updatedPenaltiesList = dayData.penaltiesList || [];
+      let restoredDelta = -pointDelta;
+
+      if (itemType === 'bonus') {
+        const target = updatedBonuses.find(b => b.id === itemId);
+        if (!target || !target.isReversed) return prev;
+        restoredDelta = Math.abs(target.points);
+        updatedBonuses = updatedBonuses.map(b =>
+          b.id === itemId ? { ...b, isReversed: false, reversedBy: null } : b
+        );
+      } else {
+        const target = updatedPenaltiesList.find(p => p.id === itemId);
+        if (!target || !target.isReversed) return prev;
+        restoredDelta = -Math.abs(target.points);
+        updatedPenaltiesList = updatedPenaltiesList.map(p =>
+          p.id === itemId ? { ...p, isReversed: false, reversedBy: null } : p
+        );
+      }
+
+      const todayStr = getTodayStr();
+      const undoTx = {
+        id: `tx-undo-revert-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        familyId: prev.family?.id || 'fam-1',
+        childId,
+        type: 'retroactive_adjustment',
+        points: restoredDelta,
+        reason: `Deshacer anulación de ${itemType === 'bonus' ? 'bono' : 'sanción'} (${dateStr})`,
+        date: txDate || (itemType === 'bonus' ? dateStr : todayStr),
+        timestamp: new Date().toISOString(),
+        actor: actorName,
+        isReversed: false,
+        sourceRefId: revertTxId || itemId,
+        affectsTotalEarned: itemType === 'bonus'
+      };
+
+      const updatedTransactions = (prev.transactions || []).map(tx =>
+        revertTxId && tx.id === revertTxId
+          ? { ...tx, isReversed: true, reversedBy: actorName }
+          : tx
+      );
+
+      const remainingPenalties = updatedPenaltiesList
+        .filter(p => !p.isReversed)
+        .reduce((sum, p) => sum + Math.abs(p.points || 0), 0);
+
+      const updatedHistoryDay = {
+        ...dayData,
+        bonuses: updatedBonuses,
+        penaltiesList: updatedPenaltiesList,
+        penalties: remainingPenalties,
+        netPoints: (dayData.netPoints || 0) + restoredDelta
+      };
+
+      return reconcileWithLedger({
+        ...prev,
+        transactions: [...updatedTransactions, undoTx],
+        calendarHistory: {
+          ...prev.calendarHistory,
+          [dateStr]: {
+            ...prev.calendarHistory[dateStr],
+            [childId]: updatedHistoryDay
+          }
+        }
+      }, todayStr);
+    });
+
+    return { ok: true };
   };
 
   // ----------------------------------------------------
@@ -2993,10 +3167,12 @@ export const AppProvider = ({ children }) => {
         approveUnreviewedPastTask,
         rejectUnreviewedPastTask,
         refundPastRedemption,
+        undoRefundPastRedemption,
         retroactiveValidateTask,
         retroactiveRevokeTask,
         refundRedemption,
         revertPastBonusOrPenalty,
+        undoRevertPastBonusOrPenalty,
         revertBonusOrPenalty: revertPastBonusOrPenalty,
         applyQuickPoints,
         addBonusOrPenalty,

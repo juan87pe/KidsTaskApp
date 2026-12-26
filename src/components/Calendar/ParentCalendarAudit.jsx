@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Calendar as CalendarIcon, CheckCircle2, XCircle, RefreshCw, RotateCcw, Plus, Trash2, BookOpen, Rocket, Clock, ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
+import { Calendar as CalendarIcon, CheckCircle2, XCircle, RefreshCw, RotateCcw, Plus, Trash2, BookOpen, Rocket, Clock, ChevronLeft, ChevronRight, ArrowRight, Lock, Unlock } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { RevokeTaskModal } from '../Common/RevokeTaskModal';
@@ -28,7 +28,10 @@ export const ParentCalendarAudit = () => {
     removeScheduledTask,
     modifyPastTaskValidation,
     refundPastRedemption,
-    revertPastBonusOrPenalty
+    undoRefundPastRedemption,
+    revertPastBonusOrPenalty,
+    undoRevertPastBonusOrPenalty,
+    showToast
   } = useApp();
 
   const todayStr = getTodayStr ? getTodayStr() : (() => {
@@ -49,6 +52,7 @@ export const ParentCalendarAudit = () => {
   const [scheduleFeedback, setScheduleFeedback] = useState('');
   const [viewMode, setViewMode] = useState('calendar'); // 'calendar' | 'history'
   const [confirmAction, setConfirmAction] = useState(null);
+  const [isAuditEditUnlocked, setIsAuditEditUnlocked] = useState(false);
   const detailRef = useRef(null);
 
   useEffect(() => {
@@ -107,6 +111,45 @@ export const ParentCalendarAudit = () => {
   });
 
   const targetChild = data.children.find(c => c.id === activeChildControlId) || data.children[0];
+
+  // Auto-lock past-day audit editing whenever date, child, or view mode changes
+  useEffect(() => {
+    setIsAuditEditUnlocked(false);
+  }, [selectedDate, targetChild?.id, viewMode]);
+
+  const handleRequestUnlockAudit = () => {
+    setConfirmAction({
+      title: '🔓 ¿Habilitar edición de auditoría?',
+      description: `Se activarán los botones para modificar tareas pasadas, anular bonos/sanciones y reembolsar canjes del ${selectedDate}. Usa este modo solo para corregir errores.`,
+      confirmLabel: 'Sí, habilitar edición',
+      confirmVariant: 'gold',
+      onConfirm: () => setIsAuditEditUnlocked(true)
+    });
+  };
+
+  const handleRefundRedemption = (red) => {
+    const res = refundPastRedemption(selectedDate, targetChild.id, red.id);
+    if (res?.ok) {
+      showToast?.({
+        message: `Canje "${red.rewardTitle}" reembolsado (+${res.pointsCost} pts).`,
+        variant: 'warning',
+        onUndo: () => undoRefundPastRedemption(selectedDate, targetChild.id, red.id, res.refundTxId, res.revokedCouponIds)
+      });
+    }
+  };
+
+  const handleRevertBonusOrPenalty = (item, itemType) => {
+    const res = revertPastBonusOrPenalty(selectedDate, targetChild.id, item.id, itemType);
+    if (res?.ok) {
+      showToast?.({
+        message: itemType === 'bonus'
+          ? `Bono "${res.itemLabel}" anulado (${res.pointDelta} pts).`
+          : `Sanción "${res.itemLabel}" anulada (+${Math.abs(res.pointDelta)} pts).`,
+        variant: 'warning',
+        onUndo: () => undoRevertPastBonusOrPenalty(selectedDate, targetChild.id, item.id, itemType, res.revertTxId, res.pointDelta, res.txDate)
+      });
+    }
+  };
   const dayData = history[selectedDate]?.[targetChild.id];
   const allScheduledTasks = data.scheduledTasks || [];
 
@@ -647,9 +690,52 @@ export const ParentCalendarAudit = () => {
             </div>
           )}
 
-          {/* MODO PASADO: Auditoría completa existente */}
+          {/* MODO PASADO: Auditoría completa con candado de seguridad */}
           {isPast && (
             <>
+              {/* Barra de seguridad para habilitar edición */}
+              <div
+                className={`mb-4 p-3 rounded-squircle-sm border-2 flex flex-wrap items-center justify-between gap-2 ${
+                  isAuditEditUnlocked
+                    ? 'bg-amber-50 border-amber-300 text-amber-950'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs font-bold">
+                  {isAuditEditUnlocked ? (
+                    <>
+                      <Unlock size={15} className="text-amber-600 shrink-0" />
+                      <span>Modo edición activo: los botones de modificación y reembolso están habilitados.</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock size={15} className="text-slate-500 shrink-0" />
+                      <span>Modo lectura protegido: habilita edición para modificar tareas pasadas o reembolsar.</span>
+                    </>
+                  )}
+                </div>
+
+                {isAuditEditUnlocked ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsAuditEditUnlocked(false)}
+                    className="px-3 py-1.5 rounded-squircle-sm bg-white border border-amber-400 text-amber-900 hover:bg-amber-100 text-xs font-extrabold flex items-center gap-1 transition"
+                  >
+                    <Lock size={13} />
+                    <span>Bloquear Edición</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleRequestUnlockAudit}
+                    className="px-3 py-1.5 rounded-squircle-sm bg-amber-400 border border-amber-500 text-amber-950 hover:bg-amber-500 text-xs font-extrabold flex items-center gap-1 shadow-sm transition"
+                  >
+                    <Unlock size={13} />
+                    <span>Habilitar Edición de Auditoría</span>
+                  </button>
+                )}
+              </div>
+
               {/* Tareas del Día y Botones de Corrección */}
               <div className="space-y-3">
                 <p className="text-xs font-extrabold text-[#1E3A5F] uppercase tracking-wider">
@@ -718,18 +804,30 @@ export const ParentCalendarAudit = () => {
                       {/* Retroactive Action Button */}
                       {isApproved ? (
                         <button
-                          onClick={() => setRevokeModalTask(task)}
-                          className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition bg-white border-rose-300 text-rose-700 hover:bg-rose-50"
-                          title="Reportar como mal realizada o incompleta (4 opciones)"
+                          type="button"
+                          disabled={!isAuditEditUnlocked}
+                          onClick={() => isAuditEditUnlocked && setRevokeModalTask(task)}
+                          className={`px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition ${
+                            isAuditEditUnlocked
+                              ? 'bg-white border-rose-300 text-rose-700 hover:bg-rose-50'
+                              : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-70 shadow-none'
+                          }`}
+                          title={isAuditEditUnlocked ? 'Reportar como mal realizada o incompleta (4 opciones)' : 'Habilita Edición de Auditoría para modificar'}
                         >
                           <RefreshCw size={13} />
                           <span>Modificar Validación / Desmarcar (-{task.points})</span>
                         </button>
                       ) : (
                         <button
-                          onClick={() => modifyPastTaskValidation(selectedDate, targetChild.id, task.id)}
-                          className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition bg-emerald-500 border-emerald-600 text-white hover:bg-emerald-600"
-                          title="Validar tarea como realizada y acreditar puntos hoy"
+                          type="button"
+                          disabled={!isAuditEditUnlocked}
+                          onClick={() => isAuditEditUnlocked && modifyPastTaskValidation(selectedDate, targetChild.id, task.id)}
+                          className={`px-3 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 shadow-sm transition ${
+                            isAuditEditUnlocked
+                              ? 'bg-emerald-500 border-emerald-600 text-white hover:bg-emerald-600'
+                              : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-70 shadow-none'
+                          }`}
+                          title={isAuditEditUnlocked ? 'Validar tarea como realizada y acreditar puntos hoy' : 'Habilita Edición de Auditoría para modificar'}
                         >
                           <RefreshCw size={13} />
                           <span>Validar como Realizada Ahora (+{task.points})</span>
@@ -771,16 +869,23 @@ export const ParentCalendarAudit = () => {
                         </span>
                       ) : (
                         <button
+                          type="button"
+                          disabled={!isAuditEditUnlocked}
                           onClick={() =>
+                            isAuditEditUnlocked &&
                             setConfirmAction({
                               title: '↩️ ¿Anular este bono?',
                               description: `Se anulará el bono "${b.reason || 'Bono especial'}" y se ajustarán -${b.points} pts en el historial.`,
                               confirmLabel: 'Sí, anular bono',
                               confirmVariant: 'gold',
-                              onConfirm: () => revertPastBonusOrPenalty(selectedDate, targetChild.id, b.id, 'bonus')
+                              onConfirm: () => handleRevertBonusOrPenalty(b, 'bonus')
                             })
                           }
-                          className="px-3 py-1.5 rounded-squircle-sm bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
+                          className={`px-3 py-1.5 rounded-squircle-sm border text-xs font-bold shadow-sm flex items-center gap-1 transition ${
+                            isAuditEditUnlocked
+                              ? 'bg-white border-amber-300 text-amber-800 hover:bg-amber-100'
+                              : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-70 shadow-none'
+                          }`}
                         >
                           <RotateCcw size={13} />
                           <span>Anular Bono (-{b.points})</span>
@@ -818,16 +923,23 @@ export const ParentCalendarAudit = () => {
                         </span>
                       ) : (
                         <button
+                          type="button"
+                          disabled={!isAuditEditUnlocked}
                           onClick={() =>
+                            isAuditEditUnlocked &&
                             setConfirmAction({
                               title: '↩️ ¿Anular esta sanción?',
                               description: `Se anulará la sanción "${p.reason || 'Sanción disciplinaria'}" y se devolverán +${Math.abs(p.points)} pts.`,
                               confirmLabel: 'Sí, anular sanción',
                               confirmVariant: 'green',
-                              onConfirm: () => revertPastBonusOrPenalty(selectedDate, targetChild.id, p.id, 'penalty')
+                              onConfirm: () => handleRevertBonusOrPenalty(p, 'penalty')
                             })
                           }
-                          className="px-3 py-1.5 rounded-squircle-sm bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
+                          className={`px-3 py-1.5 rounded-squircle-sm border text-xs font-bold shadow-sm flex items-center gap-1 transition ${
+                            isAuditEditUnlocked
+                              ? 'bg-white border-rose-300 text-rose-800 hover:bg-rose-100'
+                              : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-70 shadow-none'
+                          }`}
                         >
                           <RotateCcw size={13} />
                           <span>Anular Sanción (+{Math.abs(p.points)})</span>
@@ -865,16 +977,23 @@ export const ParentCalendarAudit = () => {
                         </span>
                       ) : (
                         <button
+                          type="button"
+                          disabled={!isAuditEditUnlocked}
                           onClick={() =>
+                            isAuditEditUnlocked &&
                             setConfirmAction({
                               title: '↩️ ¿Anular y reembolsar canje?',
                               description: `Se marcará como reembolsado el canje "${red.rewardTitle}" y se devolverán +${red.pointsCost} pts.`,
                               confirmLabel: 'Sí, reembolsar canje',
                               confirmVariant: 'green',
-                              onConfirm: () => refundPastRedemption(selectedDate, targetChild.id, red.id)
+                              onConfirm: () => handleRefundRedemption(red)
                             })
                           }
-                          className="px-3 py-1.5 rounded-squircle-sm bg-white border border-purple-300 text-purple-800 hover:bg-purple-100 text-xs font-bold shadow-sm flex items-center gap-1 transition"
+                          className={`px-3 py-1.5 rounded-squircle-sm border text-xs font-bold shadow-sm flex items-center gap-1 transition ${
+                            isAuditEditUnlocked
+                              ? 'bg-white border-purple-300 text-purple-800 hover:bg-purple-100'
+                              : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-70 shadow-none'
+                          }`}
                         >
                           <RotateCcw size={13} />
                           <span>Anular y Reembolsar Canje (+{red.pointsCost})</span>

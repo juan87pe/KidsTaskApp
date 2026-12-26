@@ -29,6 +29,7 @@
 - [x] `TASK-CAL-07`: Implementar navegación `Ir a Hoy`, desplazamiento automático al panel de detalle, vista viva de hoy, preprogramación futura (`scheduledTasks`) desde calendario/biblioteca/rutina, materialización en `executeDailyReset` y escenarios 10 y 11 en `05-calendar-and-audit.test.jsx`. (`[REQ-CAL-001]`, `[REQ-CAL-009]`)
 - [x] `TASK-CAL-08`: Crear `ChildEventHistory.jsx` integrado en `ParentCalendarAudit.jsx` (`Calendario` | `Historial de Sucesos`), añadir `ConfirmActionModal` para anulación/reembolso/quitar programada y añadir Escenario 12. (`[REQ-CAL-010]`)
 - [x] `TASK-CAL-09`: Sincronizar `ParentCalendarAudit.jsx` con `selectedCalendarDate` (hijo, mes, año y día), añadir fecha local actual en `ParentDashboard.jsx` y reemplazar el texto extenso de `"Auditoría & Calendario Histórico"` por la lista compacta de tareas `unreviewed` y `missed` de días anteriores con salto directo al día. (`[REQ-CAL-011]`)
+- [x] `TASK-CAL-10`: Añadir candado de seguridad (`Habilitar Edición de Auditoría` con confirmación en `ConfirmActionModal`, deshabilitando botones de modificación/reembolso por defecto y re-bloqueando al cambiar fecha/hijo/pestaña) y toast `Deshacer` de 6 s tras reembolsar canje (`undoRefundPastRedemption`) o anular bono/sanción (`undoRevertPastBonusOrPenalty`) respetando ledger append-only. (`[REQ-CAL-005]`, `[REQ-CAL-006]`, `[REQ-CAL-012]`)
 
 ---
 

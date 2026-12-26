@@ -127,3 +127,15 @@ Y la sección "Auditoría & Calendario Histórico" muestra de forma compacta ún
 Cuando el padre pulsa una de esas tareas
 Entonces se abre "Calendario" en el mes, día e hijo exactos de dicha tarea.
 ```
+
+### Escenario: Candado de edición en auditoría de días pasados y toast Deshacer en reembolso / anulación [REQ-CAL-005] [REQ-CAL-006] [REQ-CAL-012]
+```gherkin
+Dado que el padre selecciona una fecha pasada con tareas, bonos, sanciones y canjes en "ParentCalendarAudit"
+Entonces los botones de modificación de tareas pasadas, anulación de bonos/sanciones y reembolso de canjes aparecen deshabilitados por defecto
+Cuando el padre pulsa "Habilitar Edición de Auditoría" y confirma en el modal
+Entonces dichos botones se activan y aparece el control "Bloquear Edición"
+Cuando reembolsa un canje (o anula un bono o sanción) y confirma
+Entonces se muestra un toast con botón "Deshacer" durante 6 segundos
+Y al pulsar "Deshacer", el movimiento se revierte mediante asiento compensatorio en el ledger restaurando el estado previo
+Y al cambiar de fecha o de hijo, el modo de edición vuelve a bloquearse automáticamente.
+```

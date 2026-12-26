@@ -33,17 +33,19 @@
 - **Universal:** En los 4 casos deberá quedar registrado permanentemente en el historial que la tarea estuvo mal realizada/incompleta (`status = 'incomplete_revoked'`), junto con la resolución elegida, fecha/hora y tutor responsable.
 
 ### [REQ-CAL-005] Anulación y Reembolso Idempotente de Canjes Pasados
-- **CUANDO** un padre pulse `"Anular y Reembolsar Canje"` sobre un premio canjeado en una fecha pasada o actual (disponible únicamente si `isRefunded === false`), el sistema deberá:
+- **CUANDO** un padre pulse `"Anular y Reembolsar Canje"` sobre un premio canjeado en una fecha pasada o actual (disponible únicamente si `isRefunded === false` y el modo de edición de auditoría está habilitado), el sistema deberá:
   1. Marcar la transacción original como `isReversed = true` y `reversedBy = tutor.name`.
   2. Asignar el estado `isRefunded = true` al canje en el registro histórico de esa fecha.
-  3. Generar una transacción compensatoria de tipo `refund_reversal` acreditando los puntos devueltos.
-  4. **DONDE** el hogar opere bajo la política `daily_reset` o `weekly_reset` y la anulación se realice sobre una fecha pasada ya caducada, el sistema deberá acreditar los puntos devueltos en la **jornada activa del día actual (hoy)** para garantizar que el niño pueda canjearlos antes del siguiente ciclo de reinicio.
+  3. Generar una transacción compensatoria de tipo `refund_reversal` acreditando los puntos devueltos (y anular cupones activos vinculados al canje).
+  4. Mostrar un **toast `Deshacer` de 6 segundos** que permita revertir el reembolso de forma auditable (registrando asiento compensatorio en el ledger append-only, restaurando el estado `isRefunded = false`, la transacción original y el cupón anulado por dicho reembolso).
+  5. **DONDE** el hogar opere bajo la política `daily_reset` o `weekly_reset` y la anulación se realice sobre una fecha pasada ya caducada, el sistema deberá acreditar los puntos devueltos en la **jornada activa del día actual (hoy)** para garantizar que el niño pueda canjearlos antes del siguiente ciclo de reinicio.
 
 ### [REQ-CAL-006] Auditoría y Reversión de Bonos y Sanciones Pasadas
-- **CUANDO** un padre pulse anular sobre un bono o sanción de una fecha pasada en el panel de detalle, el sistema deberá:
+- **CUANDO** un padre pulse anular sobre un bono o sanción de una fecha pasada en el panel de detalle (con el modo de edición de auditoría habilitado), el sistema deberá:
   1. Marcar el registro histórico correspondiente en `bonuses` o `penaltiesList` como `isReversed = true`.
   2. Emitir una transacción compensatoria `retroactive_adjustment` restituyendo o deduciendo los puntos del saldo del niño.
   3. Recalcular automáticamente el balance neto diario (`netPoints`) y el color del mapa de calor de esa fecha.
+  4. Mostrar un **toast `Deshacer` de 6 segundos** que permita revertir dicha anulación de forma auditable mediante asiento compensatorio en el ledger.
 
 ### [REQ-CAL-007] Calendario Infantil Gamificado (Solo Lectura)
 - **Universal:** La vista de calendario del niño (`KidCalendarAchievements`) deberá mostrar insignias de estrellas doradas y tarjetas de logros alcanzados en modo de **estricta solo lectura**, sin permitir modificaciones de datos ni saldos.
@@ -68,3 +70,8 @@
 - **Universal:** El encabezado de `Inicio 360°` (`ParentDashboard`) deberá mostrar la fecha local del día actual alineada con `getTodayStr()`.
 - **Universal:** La tarjeta `"Auditoría & Calendario Histórico"` de `Inicio 360°` deberá reemplazar el texto extenso por una lista compacta únicamente de tareas faltantes de días anteriores (`unreviewed` y `missed`), mostrando fecha, hijo, título y etiqueta corta (`Sin revisar` / `No realizada`).
 - **CUANDO** un padre pulse cualquier tarea faltante en dicha lista, el sistema deberá navegar a `Calendario` sincronizando automáticamente el **hijo**, **mes** y **día exacto** (`selectedCalendarDate`), manteniendo siempre disponible el enlace compacto `"Ver calendario completo →"` incluso cuando no existan tareas faltantes.
+
+### [REQ-CAL-012] Candado de Seguridad (Confirmación de Edición) en Auditoría de Días Pasados
+- **Universal:** Al abrir la auditoría de una fecha pasada (`< hoy`) en `ParentCalendarAudit`, los botones de modificación de tareas pasadas (`Validar como Realizada Ahora`, `Modificar Validación / Desmarcar`), anulación de bonos/sanciones y reembolso de canjes deberán permanecer **deshabilitados por defecto** para prevenir clics accidentales.
+- **CUANDO** el padre pulse `"Habilitar Edición de Auditoría"`, el sistema deberá solicitar confirmación explícita en `ConfirmActionModal` antes de activar dichos botones; una vez activo, deberá mostrar un indicador visible con botón `"Bloquear Edición"`.
+- **CUANDO** el padre cambie de fecha, de hijo o de pestaña (`Calendario` ↔ `Historial de Sucesos`), el modo de edición deberá **volver a bloquearse automáticamente**.
