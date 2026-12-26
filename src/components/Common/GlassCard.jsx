@@ -4,7 +4,8 @@ export const GlassCard = ({
   children,
   variant = 'white', // 'white' | 'gold' | 'sky' | 'slate'
   className = '',
-  onClick
+  onClick,
+  ...rest
 }) => {
   const variants = {
     white: 'card-squircle',
@@ -15,6 +16,7 @@ export const GlassCard = ({
 
   return (
     <div
+      {...rest}
       onClick={onClick}
       className={`p-5 transition-all duration-200 ${variants[variant] || variants.white} ${
         onClick ? 'cursor-pointer hover:shadow-floating-hover hover:-translate-y-0.5 active:translate-y-0' : ''

@@ -7,6 +7,7 @@ import { RevokeTaskModal } from '../Common/RevokeTaskModal';
 import { QuickTaskModal } from '../Parent/QuickTaskModal';
 import { ConfirmActionModal } from '../Common/ConfirmActionModal';
 import { ChildEventHistory } from './ChildEventHistory';
+import { formatDateDisplay } from '../../utils/dateFormat';
 
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -40,12 +41,12 @@ export const ParentCalendarAudit = () => {
   })();
 
   const history = data.calendarHistory || {};
-  const availableDates = Object.keys(history).sort().reverse();
-  const initialDate = selectedCalendarDate || availableDates[0] || todayStr;
+  const initialDate = selectedCalendarDate || todayStr;
 
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [viewYear, setViewYear] = useState(() => Number(initialDate.split('-')[0]) || 2026);
   const [viewMonth, setViewMonth] = useState(() => (Number(initialDate.split('-')[1]) || 8) - 1);
+  const [isMonthExpanded, setIsMonthExpanded] = useState(false);
   const [revokeModalTask, setRevokeModalTask] = useState(null);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [quickPickerMode, setQuickPickerMode] = useState(null); // null | 'library' | 'routine'
@@ -69,13 +70,26 @@ export const ParentCalendarAudit = () => {
   }, [selectedCalendarDate]);
 
   const handleSelectDate = (dateStr) => {
+    if (!dateStr) return;
     setSelectedDate(dateStr);
+    const [y, m] = dateStr.split('-').map(Number);
+    if (y && m) {
+      setViewYear(y);
+      setViewMonth(m - 1);
+    }
     if (setSelectedCalendarDate) setSelectedCalendarDate(dateStr);
     setQuickPickerMode(null);
     setScheduleFeedback('');
     if (detailRef.current && typeof detailRef.current.scrollIntoView === 'function') {
       detailRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
+  };
+
+  const handleShiftDay = (deltaDays) => {
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    const next = new Date(y, (m || 1) - 1, (d || 1) + deltaDays);
+    const nextStr = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+    handleSelectDate(nextStr);
   };
 
   const handleJumpToToday = () => {
@@ -120,7 +134,7 @@ export const ParentCalendarAudit = () => {
   const handleRequestUnlockAudit = () => {
     setConfirmAction({
       title: '🔓 ¿Habilitar edición de auditoría?',
-      description: `Se activarán los botones para modificar tareas pasadas, anular bonos/sanciones y reembolsar canjes del ${selectedDate}. Usa este modo solo para corregir errores.`,
+      description: `Se activarán los botones para modificar tareas pasadas, anular bonos/sanciones y reembolsar canjes del ${formatDateDisplay(selectedDate)}. Usa este modo solo para corregir errores.`,
       confirmLabel: 'Sí, habilitar edición',
       confirmVariant: 'gold',
       onConfirm: () => setIsAuditEditUnlocked(true)
@@ -192,7 +206,7 @@ export const ParentCalendarAudit = () => {
       masterTaskId: mt.id
     });
     if (res?.ok) {
-      setScheduleFeedback(`"${mt.title}" programada para ${selectedDate}.`);
+      setScheduleFeedback(`"${mt.title}" programada para ${formatDateDisplay(selectedDate)}.`);
       setQuickPickerMode(null);
     }
   };
@@ -213,7 +227,7 @@ export const ParentCalendarAudit = () => {
         masterTaskId: t.masterTaskId || matchedMaster?.id || null
       });
     });
-    setScheduleFeedback(`Rutina "${routine.title}" (${steps.length} tareas) programada para ${selectedDate}.`);
+    setScheduleFeedback(`Rutina "${routine.title}" (${steps.length} tareas) programada para ${formatDateDisplay(selectedDate)}.`);
     setQuickPickerMode(null);
   };
 
@@ -221,7 +235,7 @@ export const ParentCalendarAudit = () => {
     <div className="space-y-6 max-w-2xl mx-auto pb-24 select-none">
       
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+      <div className="space-y-3 pt-2">
         <div>
           <h2 className="text-2xl font-extrabold text-[#1E3A5F] flex items-center gap-2">
             <span>📅 Calendario & Auditoría Retroactiva</span>
@@ -231,25 +245,182 @@ export const ParentCalendarAudit = () => {
           </p>
         </div>
 
-        {/* Child Selector Pills */}
-        <div className="flex bg-slate-100 p-1 rounded-squircle-sm border border-slate-200">
-          {data.children.map(c => (
+        {/* Fila compacta: Selector de niños + Selector de fecha + Ver mes */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white p-2.5 rounded-squircle-md border-2 border-slate-200 shadow-sm">
+          {/* Child Selector Pills */}
+          <div className="flex bg-slate-100 p-1 rounded-squircle-sm border border-slate-200">
+            {data.children.map(c => (
+              <button
+                key={c.id}
+                onClick={() => setActiveChildControlId(c.id)}
+                className={`px-3 py-1.5 text-xs font-bold rounded-squircle-sm transition ${
+                  activeChildControlId === c.id
+                    ? 'bg-[#1E3A5F] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {c.avatar} {c.name}
+              </button>
+            ))}
+          </div>
+
+          {/* Compact Date Selector */}
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
-              key={c.id}
-              onClick={() => setActiveChildControlId(c.id)}
-              className={`px-3 py-1.5 text-xs font-bold rounded-squircle-sm transition ${
-                activeChildControlId === c.id
-                  ? 'bg-[#1E3A5F] text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+              type="button"
+              onClick={() => handleShiftDay(-1)}
+              aria-label="Día anterior"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#1E3A5F] transition"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <input
+              type="date"
+              aria-label="Seleccionar fecha"
+              value={selectedDate}
+              onChange={(e) => handleSelectDate(e.target.value)}
+              className="px-2 py-1 rounded-lg bg-white border-2 border-slate-200 text-xs font-extrabold text-[#1E3A5F] focus:border-sky-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => handleShiftDay(1)}
+              aria-label="Día siguiente"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#1E3A5F] transition"
+            >
+              <ChevronRight size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={handleJumpToToday}
+              className="px-2.5 py-1.5 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 font-extrabold text-[11px] transition"
+            >
+              📍 Hoy
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsMonthExpanded(v => !v)}
+              aria-expanded={isMonthExpanded}
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold transition ${
+                isMonthExpanded
+                  ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]'
+                  : 'bg-slate-50 text-[#1E3A5F] border-slate-300 hover:bg-slate-100'
               }`}
             >
-              {c.avatar} {c.name}
+              {isMonthExpanded ? 'Ocultar mes ▴' : 'Ver mes ▾'}
             </button>
-          ))}
+          </div>
         </div>
       </div>
 
-      {/* Selector de vista: Calendario vs Historial de Sucesos */}
+      {/* Mapa de calor mensual opcional (colapsado por defecto) */}
+      {isMonthExpanded && (
+        <GlassCard className="p-4 border-2 border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs font-bold text-slate-600">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePrevMonth}
+                aria-label="Mes anterior"
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#1E3A5F] transition"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <span className="min-w-[120px] text-center font-extrabold text-[#1E3A5F]">
+                {MONTH_NAMES[viewMonth]} {viewYear}
+              </span>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                aria-label="Mes siguiente"
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#1E3A5F] transition"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
+              <span className="flex items-center gap-1 text-emerald-700">🟢 Completo</span>
+              <span className="flex items-center gap-1 text-amber-700">🟡 Parcial</span>
+              <span className="flex items-center gap-1 text-rose-700">🔴 Sanción/Omisión</span>
+              <span className="flex items-center gap-1 text-indigo-700">📅 Programado</span>
+              <span className="flex items-center gap-1 text-slate-500">⚪ Sin tareas</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+            {monthDays.map(dateStr => {
+              const entry = history[dateStr]?.[targetChild.id];
+              const isSelected = selectedDate === dateStr;
+              const isDayToday = dateStr === todayStr;
+              const isDayFuture = dateStr > todayStr;
+              const scheduledCount = allScheduledTasks.filter(
+                st => st.childId === targetChild.id && st.date === dateStr
+              ).length;
+              const todayLiveCount = isDayToday
+                ? (data.todayAssignments || []).filter(a => a.childId === targetChild.id).length
+                : 0;
+              const status = entry?.status || 'empty';
+              const isFull = status === 'full';
+              const isPartial = status === 'partial';
+              const isMissed = status === 'missed';
+              const dayNum = dateStr.split('-')[2];
+
+              return (
+                <button
+                  key={dateStr}
+                  type="button"
+                  data-testid={`cal-day-${dateStr}`}
+                  onClick={() => handleSelectDate(dateStr)}
+                  title={isDayFuture ? `Programar tareas para ${formatDateDisplay(dateStr)}` : `Ver tareas de ${formatDateDisplay(dateStr)}`}
+                  className={`p-2 rounded-squircle-sm border-2 text-center transition-all cursor-pointer ${
+                    isSelected
+                      ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white shadow-md scale-102'
+                      : isDayFuture && scheduledCount > 0
+                      ? 'border-indigo-300 bg-indigo-50 text-indigo-900 hover:border-indigo-400'
+                      : isDayToday
+                      ? 'border-sky-400 bg-sky-50 text-sky-900 hover:border-sky-500'
+                      : isFull
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:border-emerald-400'
+                      : isPartial
+                      ? 'border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-400'
+                      : isMissed
+                      ? 'border-rose-300 bg-rose-50 text-rose-900 hover:border-rose-400'
+                      : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300'
+                  }`}
+                >
+                  <span className="text-[11px] font-bold block opacity-85">
+                    {dayNum} {MONTH_SHORT[viewMonth]} {viewYear}
+                  </span>
+                  <span className="text-lg block my-0.5">
+                    {isDayFuture && scheduledCount > 0
+                      ? '📅'
+                      : isDayToday && !entry
+                      ? '📍'
+                      : isFull
+                      ? '🟢'
+                      : isPartial
+                      ? '🟡'
+                      : isMissed
+                      ? '🔴'
+                      : '⚪'}
+                  </span>
+                  <span className="text-[10px] font-extrabold block">
+                    {entry
+                      ? `+${entry.netPoints || 0} pts`
+                      : isDayFuture && scheduledCount > 0
+                      ? `${scheduledCount} prog.`
+                      : isDayToday
+                      ? `Hoy (${todayLiveCount})`
+                      : '—'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </GlassCard>
+      )}
+
+      {/* Selector de vista: Fecha seleccionada vs Historial de Sucesos */}
       <div className="flex bg-slate-200/70 p-1.5 rounded-squircle-md border border-slate-300 max-w-md mx-auto">
         <button
           type="button"
@@ -260,7 +431,7 @@ export const ParentCalendarAudit = () => {
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          📅 Calendario
+          📅 {isToday ? `Hoy (${formatDateDisplay(selectedDate)})` : formatDateDisplay(selectedDate)}
         </button>
         <button
           type="button"
@@ -276,125 +447,9 @@ export const ParentCalendarAudit = () => {
       </div>
 
       {viewMode === 'history' ? (
-        <ChildEventHistory childId={targetChild.id} />
+        <ChildEventHistory childId={targetChild.id} selectedDate={selectedDate} />
       ) : (
         <>
-      {/* Mini-Calendario con Mapa de Calor Tetracolor y Navegación Mensual */}
-      <GlassCard className="p-4 border-2 border-slate-200">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs font-bold text-slate-600">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePrevMonth}
-              aria-label="Mes anterior"
-              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#1E3A5F] transition"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <span className="min-w-[120px] text-center font-extrabold text-[#1E3A5F]">
-              {MONTH_NAMES[viewMonth]} {viewYear}
-            </span>
-            <button
-              type="button"
-              onClick={handleNextMonth}
-              aria-label="Mes siguiente"
-              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#1E3A5F] transition"
-            >
-              <ChevronRight size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={handleJumpToToday}
-              className="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 font-extrabold text-[11px] transition"
-            >
-              📍 Ir a Hoy
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
-            <span className="flex items-center gap-1 text-emerald-700">🟢 Completo</span>
-            <span className="flex items-center gap-1 text-amber-700">🟡 Parcial</span>
-            <span className="flex items-center gap-1 text-rose-700">🔴 Sanción/Omisión</span>
-            <span className="flex items-center gap-1 text-indigo-700">📅 Programado</span>
-            <span className="flex items-center gap-1 text-slate-500">⚪ Sin tareas</span>
-          </div>
-        </div>
-
-        <p className="text-[11px] font-semibold text-slate-500 mb-2.5">
-          Toca cualquier día para revisar sus tareas pasadas o programar actividades en fechas futuras.
-        </p>
-
-        <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
-          {monthDays.map(dateStr => {
-            const entry = history[dateStr]?.[targetChild.id];
-            const isSelected = selectedDate === dateStr;
-            const isDayToday = dateStr === todayStr;
-            const isDayFuture = dateStr > todayStr;
-            const scheduledCount = allScheduledTasks.filter(
-              st => st.childId === targetChild.id && st.date === dateStr
-            ).length;
-            const todayLiveCount = isDayToday
-              ? (data.todayAssignments || []).filter(a => a.childId === targetChild.id).length
-              : 0;
-            const status = entry?.status || 'empty';
-            const isFull = status === 'full';
-            const isPartial = status === 'partial';
-            const isMissed = status === 'missed';
-            const dayNum = dateStr.split('-')[2];
-
-            return (
-              <button
-                key={dateStr}
-                type="button"
-                data-testid={`cal-day-${dateStr}`}
-                onClick={() => handleSelectDate(dateStr)}
-                title={isDayFuture ? `Programar tareas para ${dateStr}` : `Ver tareas de ${dateStr}`}
-                className={`p-2 rounded-squircle-sm border-2 text-center transition-all cursor-pointer ${
-                  isSelected
-                    ? 'border-[#1E3A5F] bg-[#1E3A5F] text-white shadow-md scale-102'
-                    : isDayFuture && scheduledCount > 0
-                    ? 'border-indigo-300 bg-indigo-50 text-indigo-900 hover:border-indigo-400'
-                    : isDayToday
-                    ? 'border-sky-400 bg-sky-50 text-sky-900 hover:border-sky-500'
-                    : isFull
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:border-emerald-400'
-                    : isPartial
-                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-400'
-                    : isMissed
-                    ? 'border-rose-300 bg-rose-50 text-rose-900 hover:border-rose-400'
-                    : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300'
-                }`}
-              >
-                <span className="text-[11px] font-bold block opacity-85">
-                  {dayNum} {MONTH_SHORT[viewMonth]} {viewYear}
-                </span>
-                <span className="text-lg block my-0.5">
-                  {isDayFuture && scheduledCount > 0
-                    ? '📅'
-                    : isDayToday && !entry
-                    ? '📍'
-                    : isFull
-                    ? '🟢'
-                    : isPartial
-                    ? '🟡'
-                    : isMissed
-                    ? '🔴'
-                    : '⚪'}
-                </span>
-                <span className="text-[10px] font-extrabold block">
-                  {entry
-                    ? `+${entry.netPoints || 0} pts`
-                    : isDayFuture && scheduledCount > 0
-                    ? `${scheduledCount} prog.`
-                    : isDayToday
-                    ? `Hoy (${todayLiveCount})`
-                    : '—'}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </GlassCard>
 
       {/* Detalle del Día Seleccionado: Pasado (Auditoría) | Hoy | Futuro (Programación) */}
       <div ref={detailRef}>
@@ -411,7 +466,7 @@ export const ParentCalendarAudit = () => {
                   : 'Auditoría del Día Seleccionado'}
               </span>
               <h3 className="text-xl font-extrabold text-[#1E3A5F]">
-                {selectedDate} ({targetChild.name})
+                {formatDateDisplay(selectedDate)} ({targetChild.name})
               </h3>
             </div>
 
@@ -498,7 +553,7 @@ export const ParentCalendarAudit = () => {
           {isFuture && quickPickerMode === 'library' && (
             <div className="mb-4 p-3 rounded-squircle-sm bg-white border-2 border-sky-200 space-y-2">
               <p className="text-xs font-extrabold text-[#1E3A5F]">
-                Elige una tarea de la Biblioteca para programar el {selectedDate}:
+                Elige una tarea de la Biblioteca para programar el {formatDateDisplay(selectedDate)}:
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
                 {(data.masterTasks || []).map(mt => (
@@ -522,7 +577,7 @@ export const ParentCalendarAudit = () => {
           {isFuture && quickPickerMode === 'routine' && (
             <div className="mb-4 p-3 rounded-squircle-sm bg-white border-2 border-amber-200 space-y-2">
               <p className="text-xs font-extrabold text-[#1E3A5F]">
-                Elige una rutina para programar el {selectedDate}:
+                Elige una rutina para programar el {formatDateDisplay(selectedDate)}:
               </p>
               <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                 {(data.masterRoutines || []).map(r => (
@@ -555,7 +610,7 @@ export const ParentCalendarAudit = () => {
 
                 {scheduledForSelected.length === 0 ? (
                   <p className="text-xs text-slate-500 italic bg-white p-3 rounded-squircle-sm border border-dashed border-slate-300">
-                    No hay tareas adicionales preprogramadas para el {selectedDate}. Usa los botones de arriba para programar una tarea o rutina.
+                    No hay tareas adicionales preprogramadas para el {formatDateDisplay(selectedDate)}. Usa los botones de arriba para programar una tarea o rutina.
                   </p>
                 ) : (
                   scheduledForSelected.map(st => (
@@ -586,7 +641,7 @@ export const ParentCalendarAudit = () => {
                         onClick={() =>
                           setConfirmAction({
                             title: '🗑️ ¿Quitar tarea programada?',
-                            description: `Se quitará "${st.title}" programada para el ${selectedDate}.`,
+                            description: `Se quitará "${st.title}" programada para el ${formatDateDisplay(selectedDate)}.`,
                             confirmLabel: 'Sí, quitar tarea',
                             onConfirm: () => removeScheduledTask(st.id)
                           })
@@ -785,6 +840,8 @@ export const ParentCalendarAudit = () => {
                                 ? `Marcada por el niño (${task.completedAt || 'sin hora'}) — Sin revisar`
                                 : isIncompleteRevoked
                                 ? 'Mal realizada / Incompleta'
+                                : task.resolutionType === 'approved_by_error'
+                                ? 'No realizada (aprobación deshecha)'
                                 : 'No realizada'}
                             </span>
                             {task.isRetroactivelyModified && (

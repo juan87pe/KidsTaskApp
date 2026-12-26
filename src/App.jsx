@@ -177,8 +177,8 @@ export const App = () => {
     <div className="min-h-screen bg-[#FDFBF7] flex flex-col justify-between">
       
       {/* Top Bar for Parents */}
-      <header className="bg-[#1E3A5F] text-white px-4 py-3 shadow-md sticky top-0 z-30">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
+      <header className="bg-[#1E3A5F] text-white py-3 shadow-md sticky top-0 z-30">
+        <div className="max-w-2xl w-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <button
               onClick={logoutToProfileSelect}
@@ -228,12 +228,24 @@ export const App = () => {
                 </span>
               )}
             </button>
+            <button
+              onClick={() => setActiveParentTab('settings')}
+              title="Ajustes del Hogar"
+              aria-label="Ajustes del Hogar"
+              className={`p-1.5 rounded-squircle-sm transition ${
+                activeParentTab === 'settings'
+                  ? 'bg-[#88D1F1] text-[#1E3A5F]'
+                  : 'text-slate-200 hover:bg-white/10'
+              }`}
+            >
+              <Settings size={16} />
+            </button>
           </div>
         </div>
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 p-4 sm:p-6 max-w-3xl w-full mx-auto">
+      <main className="flex-1 p-4 sm:p-6 max-w-2xl w-full mx-auto">
         {activeParentTab === 'parent_dash' && (
           <ParentDashboard
             onOpenQuickPoints={(isBonus) => {
@@ -263,7 +275,7 @@ export const App = () => {
             }}
             onOpenAssignMaster={(childId) => {
               setAssignMasterChildId(childId);
-              setAssignMasterTask(data.masterTasks[0]);
+              setAssignMasterTask(null);
               setIsAssignMasterOpen(true);
             }}
           />
@@ -448,7 +460,13 @@ export const App = () => {
               assignMasterTaskToChild(duplicateContext.childId, duplicateContext.taskId, duplicateContext.scheduleType, duplicateContext.scheduleDetails);
             }
           } else {
-            injectRoutine(duplicateContext.childId, duplicateContext.routineId, false);
+            injectRoutine(
+              duplicateContext.childId,
+              duplicateContext.routineId,
+              false,
+              duplicateContext.scheduleType || 'today',
+              duplicateContext.scheduleDetails || ''
+            );
           }
           setIsDuplicateModalOpen(false);
         }}
@@ -466,7 +484,13 @@ export const App = () => {
               });
             }
           } else {
-            injectRoutine(duplicateContext.childId, duplicateContext.routineId, true);
+            injectRoutine(
+              duplicateContext.childId,
+              duplicateContext.routineId,
+              true,
+              duplicateContext.scheduleType || 'today',
+              duplicateContext.scheduleDetails || ''
+            );
           }
           setIsDuplicateModalOpen(false);
         }}
@@ -501,8 +525,8 @@ export const App = () => {
         onClose={() => setIsInjectRoutineOpen(false)}
         targetChildId={injectRoutineChildId || controlChild.id}
         initialRoutineId={injectRoutineId}
-        onTriggerDuplicateModal={(childId, routineId, dups) => {
-          setDuplicateContext({ childId, routineId, duplicates: dups });
+        onTriggerDuplicateModal={(childId, routineId, dups, scheduleType, scheduleDetails) => {
+          setDuplicateContext({ childId, routineId, duplicates: dups, scheduleType, scheduleDetails });
           setIsDuplicateModalOpen(true);
         }}
       />

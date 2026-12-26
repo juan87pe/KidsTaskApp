@@ -543,4 +543,92 @@ describe('Feature 03: Biblioteca Familiar y Rutinas (BDD Scenarios)', () => {
     // No se debe duplicar la rutina
     expect(screen.getByRole('button', { name: new RegExp(`Plantillas de Rutinas \\(${initialRoutineCount}\\)`, 'i') })).toBeInTheDocument();
   });
+
+  it('Escenario 10: Asignar tarea maestra desde Día a Día muestra buscador y permite elegir cualquier tarea [REQ-LIB-005]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    // Ingresar a Modo Padres y abrir Día a Día
+    fireEvent.click(screen.getByText('Ingresar con PIN'));
+    ['1', '2', '3', '4'].forEach(d => fireEvent.click(screen.getByRole('button', { name: d })));
+    await waitFor(() => {
+      expect(screen.getByText(/Modo Padres/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Día a Día/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Ficha Diaria:/i)).toBeInTheDocument();
+    });
+
+    // Abrir Asignar Tarea Maestra
+    fireEvent.click(screen.getByRole('button', { name: /Asignar Tarea Maestra/i }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Buscar tarea maestra/i)).toBeInTheDocument();
+    });
+
+    // Buscar "Regar" y seleccionar "Regar las plantas"
+    fireEvent.change(screen.getByLabelText(/Buscar tarea maestra/i), { target: { value: 'Regar' } });
+    fireEvent.click(screen.getByRole('button', { name: /Regar las plantas/i }));
+
+    // Confirmar asignación para hoy
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar Asignación/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Regar las plantas')).toBeInTheDocument();
+    });
+  });
+
+  it('Escenario 11: Inyectar rutina desde Día a Día ofrece modalidades de programación temporal [REQ-LIB-009]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    // Ingresar a Modo Padres -> Día a Día
+    fireEvent.click(screen.getByText('Ingresar con PIN'));
+    ['1', '2', '3', '4'].forEach(d => fireEvent.click(screen.getByRole('button', { name: d })));
+    await waitFor(() => {
+      expect(screen.getByText(/Modo Padres/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /Día a Día/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Ficha Diaria:/i)).toBeInTheDocument();
+    });
+
+    // Abrir Inyectar Rutina y verificar selector de modalidades
+    fireEvent.click(screen.getByRole('button', { name: /Inyectar Rutina/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Modalidad de Programación:/i)).toBeInTheDocument();
+    });
+
+    // Elegir "Semanal / Días Fijos" -> Lunes y Miércoles
+    fireEvent.click(screen.getByRole('button', { name: /Semanal \/ Días Fijos/i }));
+    fireEvent.click(screen.getByTitle('Lunes'));
+    fireEvent.click(screen.getByTitle('Miércoles'));
+
+    // Elegir "Fecha Específica" futura para verificar que no inyecta a hoy pero sí guarda la regla
+    fireEvent.click(screen.getByRole('button', { name: /Fecha Específica/i }));
+    const dateInput = screen.getByDisplayValue('2026-08-30');
+    fireEvent.change(dateInput, { target: { value: '2027-01-15' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Programar Rutina/i }));
+
+    await waitFor(() => {
+      const mt1 = appContextValue.data.masterTasks.find(mt => mt.id === 'mt-1');
+      const rule = (mt1?.assignedChildren || []).find(ac => ac.childId === 'child-mateo');
+      expect(rule?.scheduleType).toBe('specific_date');
+      expect(rule?.scheduleDetails).toBe('2027-01-15');
+    });
+  });
 });

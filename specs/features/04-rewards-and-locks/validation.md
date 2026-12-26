@@ -23,8 +23,9 @@ Y el botón de canje queda deshabilitado para el niño.
 Dado que Mateo tiene un saldo de 150 puntos ⭐
 Y el premio "Elegir el postre del domingo" cuesta 80 puntos ⭐
 Cuando Mateo pulsa "¡Canjear Ahora! 🎁" en su tienda
-Entonces se genera una solicitud en el "Centro de Aprobaciones"
-Cuando el padre pulsa "Autorizar Canje 🎁"
+Y confirma pulsando "Sí, pedir cupón" en el modal de confirmación
+Entonces se genera una solicitud en "Solicitudes de Canje por Cupones" del "Centro de Aprobaciones"
+Cuando el padre pulsa "Autorizar Cupón 🎟️"
 Entonces se emite una transacción de -80 puntos
 Y el nuevo saldo de Mateo es de 70 puntos ⭐.
 ```

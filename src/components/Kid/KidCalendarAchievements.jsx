@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Calendar, Star, Award, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
+import { formatDateDisplay } from '../../utils/dateFormat';
 
 export const KidCalendarAchievements = () => {
   const { data, activeChild } = useApp();
@@ -88,7 +89,7 @@ export const KidCalendarAchievements = () => {
               Registro del Día
             </span>
             <h4 className="text-lg font-extrabold text-[#78350F]">
-              {selectedDate}
+              {formatDateDisplay(selectedDate)}
             </h4>
           </div>
 

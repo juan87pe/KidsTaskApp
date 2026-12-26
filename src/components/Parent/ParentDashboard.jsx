@@ -1,8 +1,9 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
-import { Shield, Sparkles, Star, Users, CheckCircle2, Clock, Gift, Lock, Calendar, BookOpen, Plus, AlertTriangle, ArrowRight, Settings } from 'lucide-react';
+import { Shield, Sparkles, Star, Users, CheckCircle2, Clock, Gift, Lock, Calendar, BookOpen, Plus, AlertTriangle, ArrowRight, Ticket } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { formatDateDisplay } from '../../utils/dateFormat';
 
 export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGrantCoupon }) => {
   const {
@@ -25,13 +26,9 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGra
   const formattedToday = (() => {
     const [y, m, d] = todayStr.split('-').map(Number);
     const localDate = new Date(y, (m || 1) - 1, d || 1);
-    const raw = localDate.toLocaleDateString('es-ES', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    });
-    return raw.charAt(0).toUpperCase() + raw.slice(1);
+    const weekday = localDate.toLocaleDateString('es-ES', { weekday: 'long' });
+    const capitalizedWeekday = weekday.charAt(0).toUpperCase() + weekday.slice(1);
+    return `${capitalizedWeekday}, ${formatDateDisplay(todayStr)}`;
   })();
 
   const pendingTasks = data.todayAssignments.filter(a => a.status === 'requested');
@@ -41,6 +38,9 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGra
   const totalPending = pendingTasks.length + pendingRedemptions.length + unreviewedPastTasks.length;
 
   const lockedRewards = data.rewards.filter(r => r.isLocked);
+  const activeCoupons = (data.coupons || []).filter(c => c.status === 'active');
+  const visibleCoupons = activeCoupons.slice(0, 5);
+  const hiddenCouponsCount = Math.max(0, activeCoupons.length - visibleCoupons.length);
 
   const handleOpenMissingTaskDate = (dateStr, childId) => {
     setActiveChildControlId(childId);
@@ -72,13 +72,6 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGra
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveParentTab('settings')}
-            className="p-2.5 rounded-squircle-sm bg-white border-2 border-slate-200 text-slate-600 hover:text-[#1E3A5F] hover:border-slate-300 shadow-sm transition"
-            title="Ajustes del Hogar"
-          >
-            <Settings size={18} />
-          </button>
           <button
             onClick={logoutToProfileSelect}
             className="px-3 py-2 rounded-squircle-sm bg-slate-100 border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-200 transition"
@@ -280,10 +273,54 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGra
                   <span>{lr.title}</span>
                 </div>
                 <span className="text-[11px] font-semibold text-red-600">
-                  {lr.lockUntil ? `Hasta ${lr.lockUntil}` : 'Indefinido'}
+                  {lr.lockUntil ? `Hasta ${formatDateDisplay(lr.lockUntil)}` : 'Indefinido'}
                 </span>
               </div>
             ))}
+          </div>
+        </GlassCard>
+      )}
+
+      {/* 5b. Widget de Cupones Activos */}
+      {activeCoupons.length > 0 && (
+        <GlassCard className="p-4 border-2 border-purple-200 bg-purple-50/40" data-testid="active-coupons-widget">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-purple-800">
+              <Ticket size={15} />
+              <span>Cupones Activos ({activeCoupons.length})</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveParentTab('rewards')}
+              className="text-[11px] font-bold text-purple-700 hover:underline"
+            >
+              Gestionar
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            {visibleCoupons.map(coupon => {
+              const child = data.children.find(c => c.id === coupon.childId);
+              return (
+                <div
+                  key={coupon.id}
+                  className="flex items-center justify-between p-2 rounded-squircle-sm bg-white border border-purple-200 text-xs gap-2"
+                >
+                  <div className="flex items-center gap-2 font-bold text-slate-700 min-w-0">
+                    <span className="shrink-0">{coupon.iconSvg || '🎟️'}</span>
+                    <span className="truncate">{coupon.rewardTitle}</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-purple-700 shrink-0">
+                    {child?.avatar} {child?.name} • {formatDateDisplay(coupon.issuedDate)}
+                  </span>
+                </div>
+              );
+            })}
+            {hiddenCouponsCount > 0 && (
+              <p className="text-[11px] font-bold text-purple-700 text-center pt-1">
+                y {hiddenCouponsCount} más...
+              </p>
+            )}
           </div>
         </GlassCard>
       )}
@@ -325,7 +362,7 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGra
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                      <span className="text-[#1E3A5F]">{dateStr}</span>
+                      <span className="text-[#1E3A5F]">{formatDateDisplay(dateStr)}</span>
                       <span className="text-slate-400">•</span>
                       <span>{child?.avatar} {child?.name}</span>
                     </div>

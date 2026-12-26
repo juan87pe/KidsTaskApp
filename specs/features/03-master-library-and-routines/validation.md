@@ -136,6 +136,24 @@ Cuando el padre modifica el título y los puntos y pulsa "Guardar Tarea Maestra"
 Entonces la tarea maestra se actualiza en el catálogo familiar sin duplicarse.
 ```
 
+### Escenario: Selección de tarea maestra con buscador al asignar desde Día a Día [REQ-LIB-005]
+```gherkin
+Dado que el padre se encuentra en la vista "Día a Día" de un hijo
+Cuando pulsa "Asignar Tarea Maestra"
+Entonces se abre "AssignMasterTaskModal" con buscador de texto y lista de todas las tareas maestras
+Cuando busca "Regar" y selecciona "Regar las plantas" para el día actual
+Entonces se asigna "Regar las plantas" y no "Hacer la cama".
+```
+
+### Escenario: Programación temporal al inyectar rutina desde Día a Día [REQ-LIB-009]
+```gherkin
+Dado que el padre abre "Inyectar Rutina" desde "Día a Día"
+Entonces visualiza las modalidades de programación temporal (Hoy, Diaria, Lunes a Viernes, Semanal/Días fijos, Fecha específica y Rango)
+Cuando selecciona "Rutina Mañanera" con modalidad "Lunes a Viernes" o "Semanal" (ej. Lunes y Miércoles) y confirma
+Entonces las reglas de programación se guardan en las tareas maestras de la rutina
+Y solo se inyectan a hoy si la modalidad elegida aplica a la fecha actual.
+```
+
 ### Escenario: Edición de plantilla de rutina existente desde la Biblioteca Familiar [REQ-LIB-003] [REQ-LIB-004]
 ```gherkin
 Dado que un padre se encuentra en la pestaña "Plantillas de Rutinas" de la Biblioteca Familiar

@@ -11,6 +11,7 @@
 ```gherkin
 Dado que el niño "Mateo" tiene asignada la tarea "Hacer la cama" (+20 ⭐) con estado "pending"
 Cuando Mateo pulsa el botón "¡Ya la hice! 🚀" en su dashboard
+Y confirma pulsando "Sí, ¡ya la hice!" en el modal de confirmación
 Entonces el estado de la tarea cambia a "requested"
 Y el botón es reemplazado por la píldora "Esperando a papá/mamá ⏳"
 Y la tarea aparece en el "Centro de Aprobaciones" de los padres.
@@ -89,12 +90,14 @@ Cuando Mateo visualiza su dashboard infantil
 Entonces la tarea muestra la leyenda "Marcado por Padres 👨‍👩‍👦" y no muestra el botón "¡Ya la hice! 🚀".
 ```
 
-### Escenario: Edición puntual de tarea para hoy sin alterar catálogo maestro [REQ-TASK-009] (`TASK-TASK-06`)
+### Escenario: Edición puntual de tarea para hoy con título bloqueado en tareas maestras [REQ-TASK-009] (`TASK-TASK-09`)
 ```gherkin
-Dado que Mateo tiene asignada hoy la tarea "Leer 15 min" (+15 ⭐) vinculada a la tarea maestra "mt-leer"
-Cuando el padre edita la tarea de hoy a "Leer 30 min" (+25 ⭐) en la Ficha Diaria
-Entonces la instancia de hoy muestra "Leer 30 min" (+25 ⭐)
-Y la plantilla "mt-leer" en la Biblioteca Maestra conserva intactos "Leer 15 min" y 15 puntos.
+Dado que Mateo tiene asignada hoy la tarea "Hacer la cama" (+20 ⭐) vinculada a la tarea maestra "mt-1"
+Cuando el padre abre la edición rápida en línea en la Ficha Diaria
+Entonces el campo de título aparece bloqueado/deshabilitado con aviso de vínculo con la Biblioteca
+Y al cambiar los puntos a 35 y guardar, la instancia de hoy se actualiza conservando el título "Hacer la cama" y sin alterar "mt-1"
+Cuando el padre edita una tarea rápida única sin "masterTaskId"
+Entonces sí puede modificar su título, puntos, nota y obligatoriedad.
 ```
 
 ### Escenario: Preservación de masterTaskId y progresión de nivel al aprobar [REQ-TASK-005] [REQ-TASK-012]
@@ -112,6 +115,33 @@ Dado que Mateo tiene 150 puntos ⭐ y tiene asignada la tarea obligatoria "Orden
 Cuando Mateo intenta solicitar el canje de un premio de 80 puntos en la tienda
 Entonces el sistema bloquea el canje indicando las tareas obligatorias pendientes
 Y una vez que el padre aprueba "Ordenar escritorio", Mateo puede solicitar el canje normalmente.
+```
+
+### Escenario: Deshacer aprobación accidental en Día a Día (toast 6 s y opción "Fue aprobada por error") [REQ-TASK-005] [REQ-CAL-004]
+```gherkin
+Dado que Mateo tiene una tarea pendiente "Hacer la cama" (+20 ⭐) en "Día a Día"
+Cuando el padre pulsa "Marcar" para aprobarla por error
+Entonces aparece un toast con botón "Deshacer" durante 6 segundos
+Y al pulsar "Deshacer", la tarea vuelve a "pending" y los puntos se ajustan con asiento compensatorio en el ledger
+Cuando la tarea ya fue aprobada anteriormente y el padre pulsa "Aprobada ✔️"
+Entonces se abre "Modificar Tarea Aprobada" mostrando la opción "Fue aprobada por error" separada de "Reportar Tarea Mal Realizada o Incompleta"
+Y al confirmar "Fue aprobada por error", la tarea vuelve a "pending" sin etiqueta de mal realizada/incompleta.
+```
+
+### Escenario: Tarea rápida efímera muestra insignia visual y reordenamiento mediante asa de 6 puntos [REQ-TASK-002] [REQ-TASK-015]
+```gherkin
+Dado que el padre crea una tarea rápida única "Sacar la basura" desde "Día a Día"
+Entonces la tarea aparece con la insignia "⚡ Solo hoy (Efímera)" en "Día a Día" y "⚡ Solo hoy" en la vista del niño
+Cuando el padre arrastra una tarea desde su asa de 6 puntos ("GripVertical") sobre otra tarea
+Entonces se actualiza el orden secuencial ("orderIndex") de las tareas inmediatamente.
+```
+
+### Escenario: Tarea marcada como incompleta muestra insignia clara sin botón de re-marcar [REQ-TASK-004] [REQ-CAL-004]
+```gherkin
+Dado que una tarea de Mateo fue marcada como "incomplete_revoked" con resolución "repair_task" y motivo "Quedaron cuadernos en el suelo"
+Cuando Mateo visualiza su dashboard infantil
+Entonces la tarjeta muestra la insignia "Ver reparación" junto con el motivo parental
+Y no presenta el botón "¡Ya la hice! 🚀" en dicha tarjeta.
 ```
 
 ### Escenario: Aviso rápido de tareas olvidadas al día siguiente [REQ-TASK-014]

@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { GlassCard } from '../Common/GlassCard';
 import { CheckCircle2, Star, AlertTriangle, Gift, Ticket, Clock, XCircle } from 'lucide-react';
+import { formatDateDisplay, getLocalDateFromIso } from '../../utils/dateFormat';
 
 const FILTERS = [
   { id: 'all', label: 'Todos' },
@@ -18,13 +19,13 @@ const formatDateTime = (dateStr, isoStr) => {
     if (!Number.isNaN(d.getTime())) {
       const hh = String(d.getHours()).padStart(2, '0');
       const mm = String(d.getMinutes()).padStart(2, '0');
-      return `${dateStr || isoStr.slice(0, 10)} • ${hh}:${mm}`;
+      return `${formatDateDisplay(dateStr || getLocalDateFromIso(isoStr))} • ${hh}:${mm}`;
     }
   }
-  return dateStr || '—';
+  return formatDateDisplay(dateStr) || '—';
 };
 
-export const ChildEventHistory = ({ childId }) => {
+export const ChildEventHistory = ({ childId, selectedDate = '' }) => {
   const { data } = useApp();
   const [filterType, setFilterType] = useState('all');
 
@@ -61,7 +62,7 @@ export const ChildEventHistory = ({ childId }) => {
               : task.status === 'unreviewed'
               ? 'amber'
               : 'rose',
-          timeLabel: task.completedAt ? `${dateStr} • ${task.completedAt}` : dateStr
+          timeLabel: task.completedAt ? `${formatDateDisplay(dateStr)} • ${task.completedAt}` : formatDateDisplay(dateStr)
         });
       });
     });
@@ -85,7 +86,7 @@ export const ChildEventHistory = ({ childId }) => {
           subtitle: `${statusLabel}${a.approvedBy ? ` • ${a.approvedBy}` : ''}`,
           pointsBadge: a.status === 'approved' ? `+${a.points} pts` : `${a.points} pts`,
           tone: a.status === 'approved' ? 'emerald' : a.status === 'requested' ? 'amber' : 'rose',
-          timeLabel: a.completedAt ? `${a.date} • ${a.completedAt}` : a.date
+          timeLabel: a.completedAt ? `${formatDateDisplay(a.date)} • ${a.completedAt}` : formatDateDisplay(a.date)
         });
       });
 
@@ -158,38 +159,44 @@ export const ChildEventHistory = ({ childId }) => {
         });
 
         if (c.status === 'used' && c.usedAt) {
+          const usedDate = getLocalDateFromIso(c.usedAt);
           list.push({
             id: `evt-cpn-used-${c.id}`,
             category: 'coupon',
-            date: c.usedAt.slice(0, 10),
+            date: usedDate,
             sortKey: c.usedAt,
             title: `Cupón utilizado: ${c.rewardTitle}`,
             subtitle: `Marcado por ${c.usedBy || 'Papás'}`,
             pointsBadge: '✔️ Utilizado',
             tone: 'emerald',
             iconEmoji: c.iconSvg || '🎟️',
-            timeLabel: formatDateTime(c.usedAt.slice(0, 10), c.usedAt)
+            timeLabel: formatDateTime(usedDate, c.usedAt)
           });
         }
 
         if (c.status === 'revoked' && c.revokedAt) {
+          const revokedDate = getLocalDateFromIso(c.revokedAt);
           list.push({
             id: `evt-cpn-revoked-${c.id}`,
             category: 'coupon',
-            date: c.revokedAt.slice(0, 10),
+            date: revokedDate,
             sortKey: c.revokedAt,
             title: `Cupón eliminado: ${c.rewardTitle}`,
             subtitle: `${c.revocationReason || 'Eliminado por los padres'}${c.revokedBy ? ` • ${c.revokedBy}` : ''}`,
             pointsBadge: c.refundedPoints > 0 ? `+${c.refundedPoints} pts devueltos` : '✕ Eliminado',
             tone: 'rose',
             iconEmoji: c.iconSvg || '🎟️',
-            timeLabel: formatDateTime(c.revokedAt.slice(0, 10), c.revokedAt)
+            timeLabel: formatDateTime(revokedDate, c.revokedAt)
           });
         }
       });
 
-    return list.sort((a, b) => (b.sortKey || '').localeCompare(a.sortKey || ''));
-  }, [data, childId]);
+    const dateFiltered = selectedDate
+      ? list.filter(e => e.date === selectedDate)
+      : list;
+
+    return dateFiltered.sort((a, b) => (b.sortKey || '').localeCompare(a.sortKey || ''));
+  }, [data, childId, selectedDate]);
 
   const filteredEvents =
     filterType === 'all' ? events : events.filter(e => e.category === filterType);
@@ -231,7 +238,7 @@ export const ChildEventHistory = ({ childId }) => {
             Línea de Tiempo Unificada
           </span>
           <h3 className="text-xl font-extrabold text-[#1E3A5F]">
-            📜 Historial de Sucesos — {child?.avatar} {child?.name}
+            📜 Historial de Sucesos — {child?.avatar} {child?.name}{selectedDate ? ` (${formatDateDisplay(selectedDate)})` : ''}
           </h3>
         </div>
         <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-extrabold">
@@ -261,7 +268,7 @@ export const ChildEventHistory = ({ childId }) => {
       <div className="space-y-2">
         {filteredEvents.length === 0 ? (
           <p className="text-xs text-slate-400 italic text-center py-4">
-            No hay sucesos registrados en esta categoría para {child?.name}.
+            No hay sucesos registrados{selectedDate ? ` el ${formatDateDisplay(selectedDate)}` : ''} en esta categoría para {child?.name}.
           </p>
         ) : (
           filteredEvents.map(evt => (

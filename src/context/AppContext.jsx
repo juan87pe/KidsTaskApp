@@ -634,21 +634,30 @@ export const AppProvider = ({ children }) => {
 
   // Parent direct toggle (check/uncheck on ChildDailyControlView)
   const toggleTaskDirectly = (assignmentId) => {
-    if (activeRole !== 'parent') return;
+    if (activeRole !== 'parent') return { ok: false };
+    const currentTask = (data.todayAssignments || []).find(a => a.id === assignmentId);
+    if (!currentTask) return { ok: false };
+
+    const wasApproved = currentTask.status === 'approved';
+    const previousStatus = currentTask.status;
+    const previousCompletedAt = currentTask.completedAt || null;
+    const newStatus = wasApproved ? 'pending' : 'approved';
+    const txId = `tx-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+
     setData(prev => {
       const task = prev.todayAssignments.find(a => a.id === assignmentId);
       if (!task) return prev;
 
       const isApproved = task.status === 'approved';
       const pointsDiff = isApproved ? -task.points : task.points;
-      const newStatus = isApproved ? 'pending' : 'approved';
+      const targetStatus = isApproved ? 'pending' : 'approved';
       const todayStr = getTodayStr();
 
       const updatedAssignments = prev.todayAssignments.map(asg =>
         asg.id === assignmentId
           ? {
               ...asg,
-              status: newStatus,
+              status: targetStatus,
               approvedBy: isApproved ? null : (activeTutor?.name || 'Papás'),
               completedAt: isApproved ? null : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             }
@@ -656,11 +665,12 @@ export const AppProvider = ({ children }) => {
       );
 
       const newTx = {
-        id: `tx-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        id: txId,
         familyId: prev.family?.id || 'fam-1',
         childId: task.childId,
         type: isApproved ? 'retroactive_adjustment' : 'task_reward',
         points: pointsDiff,
+        ...(isApproved ? { taskCountDelta: -1 } : {}),
         reason: isApproved ? `Reversión de tarea: ${task.title}` : `Validación directa: ${task.title}`,
         date: todayStr,
         timestamp: new Date().toISOString(),
@@ -675,6 +685,68 @@ export const AppProvider = ({ children }) => {
         transactions: [...(prev.transactions || []), newTx]
       }, todayStr);
     });
+
+    return {
+      ok: true,
+      previousStatus,
+      previousCompletedAt,
+      newStatus,
+      taskTitle: currentTask.title,
+      points: currentTask.points,
+      txId
+    };
+  };
+
+  // Append-only undo helper for direct approvals triggered in Día a Día
+  const revertDirectApproval = (assignmentId, previousStatus = 'pending', previousCompletedAt = null, approvalTxId = null) => {
+    if (activeRole !== 'parent') return { ok: false };
+    setData(prev => {
+      const task = prev.todayAssignments.find(a => a.id === assignmentId);
+      if (!task || task.status !== 'approved') return prev;
+
+      const todayStr = getTodayStr();
+      const actorName = activeTutor?.name || 'Papás';
+      const taskPoints = Math.max(0, Number(task.points) || 0);
+
+      const updatedAssignments = prev.todayAssignments.map(asg =>
+        asg.id === assignmentId
+          ? {
+              ...asg,
+              status: previousStatus === 'requested' ? 'requested' : 'pending',
+              approvedBy: null,
+              completedAt: previousStatus === 'requested' ? previousCompletedAt : null
+            }
+          : asg
+      );
+
+      const updatedTransactions = (prev.transactions || []).map(tx =>
+        approvalTxId && tx.id === approvalTxId
+          ? { ...tx, isReversed: true, reversedBy: actorName }
+          : tx
+      );
+
+      const undoTx = {
+        id: `tx-undo-appr-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        familyId: prev.family?.id || 'fam-1',
+        childId: task.childId,
+        type: 'retroactive_adjustment',
+        points: -taskPoints,
+        taskCountDelta: 0,
+        reason: `Deshacer aprobación por error: ${task.title}`,
+        date: todayStr,
+        timestamp: new Date().toISOString(),
+        actor: actorName,
+        isReversed: false,
+        sourceRefId: approvalTxId || task.id
+      };
+
+      return reconcileWithLedger({
+        ...prev,
+        todayAssignments: updatedAssignments,
+        transactions: [...updatedTransactions, undoTx]
+      }, todayStr);
+    });
+    return { ok: true };
   };
 
   // Approve all pending tasks
@@ -779,9 +851,13 @@ export const AppProvider = ({ children }) => {
 
       const updatedAssignments = prev.todayAssignments.map(asg => {
         if (asg.id === assignmentId) {
+          // Tasks linked to a master template keep their title locked to prevent drift/duplicate confusion
+          const nextTitle = asg.masterTaskId
+            ? asg.title
+            : (updates.title !== undefined ? updates.title : asg.title);
           return {
             ...asg,
-            title: updates.title !== undefined ? updates.title : asg.title,
+            title: nextTitle,
             points: nextPoints,
             note: updates.note !== undefined ? updates.note : asg.note,
             isMandatory: updates.isMandatory !== undefined ? Boolean(updates.isMandatory) : asg.isMandatory
@@ -860,6 +936,7 @@ export const AppProvider = ({ children }) => {
         title: taskData.title,
         points: Number.isNaN(parsedPoints) ? 20 : parsedPoints,
         isMandatory: Boolean(taskData.isMandatory),
+        isEphemeral: Boolean(taskData.isEphemeral || (!taskData.masterTaskId && !taskData.isRepairTask)),
         isRepairTask: Boolean(taskData.isRepairTask),
         repairSourceDate: taskData.repairSourceDate || null,
         repairSourceTaskId: taskData.repairSourceTaskId || null,
@@ -962,17 +1039,57 @@ export const AppProvider = ({ children }) => {
     );
   };
 
-  const injectRoutine = (childId, routineId, allowDuplicates = false) => {
+  const injectRoutine = (childId, routineId, allowDuplicates = false, customSchedule = 'today', scheduleDetails = '') => {
     if (activeRole !== 'parent') return;
     const routine = data.masterRoutines.find(r => r.id === routineId);
     if (!routine) return;
 
+    let scheduleText = 'Para el Día Actual (Hoy)';
+    if (customSchedule === 'daily') scheduleText = 'Diaria continua';
+    else if (customSchedule === 'weekdays') scheduleText = 'Lunes a Viernes';
+    else if (customSchedule === 'weekly') scheduleText = scheduleDetails ? `Semanal (${scheduleDetails})` : 'Semanal (Días Fijos)';
+    else if (customSchedule === 'specific_date') scheduleText = `Fecha (${scheduleDetails})`;
+    else if (customSchedule === 'date_range') scheduleText = `Período (${scheduleDetails})`;
+
+    const todayStr = getTodayStr();
+    const effectiveDetails = customSchedule === 'today' && !scheduleDetails ? todayStr : scheduleDetails;
+    const assignmentRule = {
+      childId,
+      scheduleType: customSchedule,
+      scheduleText,
+      scheduleDetails: effectiveDetails,
+      isPaused: false,
+      pausedUntil: null,
+      skippedDate: null
+    };
+    const shouldInjectToday = shouldScheduleApplyOnDate(assignmentRule, todayStr);
+
     setData(prev => {
+      const matchedMasterIds = new Set();
+      routine.tasks.forEach(t => {
+        const matchedMaster = prev.masterTasks.find(
+          mt => mt.id === t.masterTaskId || mt.title.toLowerCase().trim() === (t.title || '').toLowerCase().trim()
+        );
+        if (matchedMaster) matchedMasterIds.add(matchedMaster.id);
+      });
+
+      const updatedMasterTasks = customSchedule === 'today'
+        ? prev.masterTasks
+        : prev.masterTasks.map(mt => {
+            if (!matchedMasterIds.has(mt.id)) return mt;
+            const currentAssigned = mt.assignedChildren || [];
+            const filtered = currentAssigned.filter(ac => (ac.childId || ac) !== childId);
+            return { ...mt, assignedChildren: [...filtered, assignmentRule] };
+          });
+
+      if (!shouldInjectToday) {
+        return { ...prev, masterTasks: updatedMasterTasks };
+      }
+
       const existingForChild = prev.todayAssignments.filter(a => a.childId === childId);
       const existingTitles = existingForChild.map(a => a.title.toLowerCase().trim());
       const currentMaxOrder = existingForChild.reduce((max, a) => Math.max(max, a.orderIndex || 0), 0);
 
-      const todayStr = getTodayStr();
       let addedCount = 0;
       const newAssignments = [];
 
@@ -1008,6 +1125,7 @@ export const AppProvider = ({ children }) => {
 
       return {
         ...prev,
+        masterTasks: updatedMasterTasks,
         todayAssignments: [...prev.todayAssignments, ...newAssignments]
       };
     });
@@ -2007,6 +2125,97 @@ export const AppProvider = ({ children }) => {
     }
 
     const resolvedAt = new Date().toISOString();
+
+    // Opción "Fue aprobada por error": devuelve a pending (hoy) o missed (historial) sin marcar incomplete_revoked
+    if (resolution === 'approved_by_error') {
+      const cleanReason = (reason && reason !== 'Tarea mal realizada o incompleta')
+        ? reason
+        : 'Aprobada por error';
+
+      setData(prev => {
+        let nextTodayAssignments = [...(prev.todayAssignments || [])];
+        const nextTransactions = [...(prev.transactions || [])];
+
+        if (scope === 'today') {
+          nextTodayAssignments = nextTodayAssignments.map(a =>
+            a.id === taskId
+              ? {
+                  ...a,
+                  status: 'pending',
+                  approvedBy: null,
+                  completedAt: null,
+                  isRetroactivelyModified: false,
+                  revocationReason: null,
+                  resolutionType: null
+                }
+              : a
+          );
+        }
+
+        const existingDateObj = prev.calendarHistory?.[effectiveDate] || {};
+        const existingChildDay = existingDateObj[childId];
+        let nextCalendarHistory = prev.calendarHistory;
+
+        if (existingChildDay) {
+          const updatedHistTasks = (existingChildDay.tasks || []).map(t =>
+            t.id === taskId
+              ? {
+                  ...t,
+                  status: scope === 'today' ? 'pending' : 'missed',
+                  approvedBy: null,
+                  isRetroactivelyModified: scope !== 'today',
+                  revocationReason: cleanReason,
+                  resolutionType: 'approved_by_error',
+                  resolvedAt,
+                  resolvedBy: actorName
+                }
+              : t
+          );
+          const anyApproved = updatedHistTasks.some(t => t.status === 'approved');
+          nextCalendarHistory = {
+            ...prev.calendarHistory,
+            [effectiveDate]: {
+              ...existingDateObj,
+              [childId]: {
+                ...existingChildDay,
+                status: anyApproved ? 'partial' : 'missed',
+                tasks: updatedHistTasks,
+                netPoints: Math.max(0, (existingChildDay.netPoints || 0) - taskPoints)
+              }
+            }
+          };
+        }
+
+        const cycleStart = getActiveCycleStartDate(todayStr, prev.family?.pointsRule || 'continuous');
+        const isClosedCycle = Boolean(cycleStart && effectiveDate < cycleStart);
+
+        nextTransactions.push({
+          id: `tx-rev-err-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+          familyId: prev.family?.id || 'fam-1',
+          childId,
+          type: 'retroactive_adjustment',
+          points: -taskPoints,
+          taskCountDelta: -1,
+          affectsTotalEarned: true,
+          reason: `Aprobación deshecha por error: ${targetTask.title} (${effectiveDate})`,
+          date: isClosedCycle ? effectiveDate : todayStr,
+          timestamp: resolvedAt,
+          actor: actorName,
+          isReversed: false,
+          sourceRefId: targetTask.id
+        });
+
+        return reconcileWithLedger({
+          ...prev,
+          todayAssignments: nextTodayAssignments,
+          transactions: nextTransactions,
+          calendarHistory: nextCalendarHistory
+        }, todayStr);
+      });
+
+      return { ok: true, resolution: 'approved_by_error' };
+    }
+
     const revocationMeta = {
       status: 'incomplete_revoked',
       isRetroactivelyModified: true,
@@ -3130,6 +3339,7 @@ export const AppProvider = ({ children }) => {
         rejectTask,
         restoreTaskToRequested,
         toggleTaskDirectly,
+        revertDirectApproval,
         approveAllPendingTasks,
         moveTaskOrder,
         reorderTasks,

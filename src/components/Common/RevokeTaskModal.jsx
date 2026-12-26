@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
 import { ChunkyButton } from './ChunkyButton';
-import { AlertTriangle, Wrench, Ticket, MinusCircle, FileText } from 'lucide-react';
+import { AlertTriangle, Wrench, Ticket, MinusCircle, FileText, RotateCcw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { formatDateDisplay } from '../../utils/dateFormat';
 
 export const RevokeTaskModal = ({
   isOpen,
@@ -44,9 +45,32 @@ export const RevokeTaskModal = ({
 
   if (!isOpen || !task) return null;
 
+  const isApprovedByError = resolution === 'approved_by_error';
+
   const handleConfirm = (e) => {
     e.preventDefault();
     setErrorMsg('');
+
+    if (isApprovedByError) {
+      const res = revokeApprovedTask({
+        scope,
+        dateStr,
+        childId,
+        taskId: task.id,
+        resolution: 'approved_by_error',
+        reason: reason.trim() === 'Tarea mal realizada o incompleta' || !reason.trim()
+          ? 'Aprobada por error'
+          : reason.trim()
+      });
+
+      if (!res?.ok) {
+        setErrorMsg(res?.error || 'No se pudo deshacer la aprobación.');
+        return;
+      }
+
+      onClose();
+      return;
+    }
 
     let repairTaskTitle = `Reparar: ${task.title}`;
     let repairMasterTaskId = null;
@@ -89,19 +113,59 @@ export const RevokeTaskModal = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="⚠️ Reportar Tarea Mal Realizada o Incompleta"
-      subtitle={`${child?.name || 'Niño'} • "${task.title}" (${taskPoints} pts) — ${dateStr}`}
+      title="🔄 Modificar Tarea Aprobada"
+      subtitle={`${child?.name || 'Niño'} • "${task.title}" (${taskPoints} pts) — ${formatDateDisplay(dateStr)}`}
     >
       <form onSubmit={handleConfirm} className="space-y-4">
-        <div className="p-2.5 rounded-squircle-sm bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
-          En todas las opciones quedará registrado en el historial que esta tarea estuvo mal realizada o incompleta.
+        {/* Camino A: Aprobada por error */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-extrabold text-[#1E3A5F] uppercase">
+            A) Error al aprobar:
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setResolution('approved_by_error');
+              setReason('Aprobada por error');
+              setErrorMsg('');
+            }}
+            className={`w-full p-3 rounded-squircle-sm border-2 text-left transition flex items-start gap-2.5 ${
+              isApprovedByError
+                ? 'border-amber-500 bg-amber-50 text-[#1E3A5F]'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-amber-50/40'
+            }`}
+          >
+            <RotateCcw size={16} className="text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-xs">
+              <span className="font-extrabold block">Fue aprobada por error (Deshacer aprobación)</span>
+              <span className="text-[11px] text-slate-500">
+                {scope === 'today'
+                  ? 'La devuelve a pendiente para que el niño pueda realizarla, sin marcarla como mal realizada ni incompleta.'
+                  : 'La devuelve a no realizada sin marcarla como mal realizada ni incompleta.'}
+              </span>
+            </div>
+          </button>
+
+          {isApprovedByError && !canDeductPoints && (
+            <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-squircle-sm px-2.5 py-1.5 flex items-start gap-1.5">
+              <AlertTriangle size={13} className="shrink-0 mt-0.5 text-amber-600" />
+              <span>
+                El saldo actual de {child?.name || 'el niño'} ({availablePoints} pts) es menor que {taskPoints} pts; su saldo quedará en 0 pts (sin saldo negativo).
+              </span>
+            </p>
+          )}
         </div>
 
-        {/* 4 Opciones */}
-        <div className="space-y-2">
-          <label className="block text-xs font-extrabold text-[#1E3A5F] uppercase">
-            Elige qué acción tomar:
-          </label>
+        {/* Camino B: Tarea mal realizada o incompleta (4 opciones) */}
+        <div className="space-y-2 pt-2 border-t border-slate-200">
+          <div>
+            <label className="block text-xs font-extrabold text-rose-800 uppercase">
+              B) ⚠️ Reportar Tarea Mal Realizada o Incompleta:
+            </label>
+            <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+              En estas 4 opciones quedará registrado en el historial que esta tarea estuvo mal realizada o incompleta.
+            </p>
+          </div>
 
           {/* Opción 1: Tarea de Reparación */}
           <button
@@ -220,7 +284,7 @@ export const RevokeTaskModal = ({
               >
                 {activeCoupons.map(c => (
                   <option key={c.id} value={c.id}>
-                    {c.iconSvg} {c.rewardTitle} (Emitido: {c.issuedDate})
+                    {c.iconSvg} {c.rewardTitle} (Emitido: {formatDateDisplay(c.issuedDate)})
                   </option>
                 ))}
               </select>
@@ -313,13 +377,13 @@ export const RevokeTaskModal = ({
             Cancelar
           </button>
           <ChunkyButton
-            variant="coral"
+            variant={isApprovedByError ? 'gold' : 'coral'}
             size="sm"
             type="submit"
             disabled={resolution === 'deduct_points' && !canDeductPoints}
             className="text-xs font-bold"
           >
-            Confirmar Registro
+            {isApprovedByError ? 'Deshacer Aprobación ↩️' : 'Confirmar Registro'}
           </ChunkyButton>
         </div>
       </form>

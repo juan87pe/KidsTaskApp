@@ -147,9 +147,13 @@ describe('Feature 04: Premios, Costos y Bloqueos Temporales (BDD Scenarios)', ()
     const postreCard = postreTitle.closest('div[class*="border-2"]');
     expect(within(postreCard).getByText(/⭐ 80/i)).toBeInTheDocument();
 
-    // Cuando Mateo pulsa "¡Canjear Ahora! 🎁" en su tienda
+    // Cuando Mateo pulsa "¡Canjear Ahora! 🎁" en su tienda y confirma
     const redeemBtn = within(postreCard).getByRole('button', { name: /¡Canjear Ahora! 🎁/i });
     fireEvent.click(redeemBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sí, pedir cupón/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, pedir cupón/i }));
 
     // Entonces se genera una solicitud en el "Centro de Aprobaciones"
     // Volvemos a selector de perfil y entramos como Padres
@@ -163,14 +167,14 @@ describe('Feature 04: Premios, Costos y Bloqueos Temporales (BDD Scenarios)', ()
 
     await unlockParentMode('approvals');
 
-    // Comprobar que en Solicitudes de Canje de Premios aparece "Elegir el postre del domingo"
+    // Comprobar que en Solicitudes de Canje por Cupones aparece "Elegir el postre del domingo"
     await waitFor(() => {
-      expect(screen.getByText(/Solicitudes de Canje de Premios/i)).toBeInTheDocument();
+      expect(screen.getByText(/Solicitudes de Canje por Cupones/i)).toBeInTheDocument();
       expect(screen.getByText('Elegir el postre del domingo')).toBeInTheDocument();
     });
 
-    // Cuando el padre pulsa "Autorizar Canje 🎁"
-    const authorizeBtn = screen.getByRole('button', { name: /Autorizar Canje/i });
+    // Cuando el padre pulsa "Autorizar Cupón 🎟️"
+    const authorizeBtn = screen.getByRole('button', { name: /Autorizar Cupón/i });
     fireEvent.click(authorizeBtn);
 
     // Entonces se emite una transacción de -80 puntos en el ledger

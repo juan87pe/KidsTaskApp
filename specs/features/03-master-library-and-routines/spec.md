@@ -30,6 +30,7 @@
   5. *Fecha Específica* (`YYYY-MM-DD`) (`specific_date`).
   6. *Rango de Fechas / Período* (`fechaInicio` a `fechaFin`) (`date_range`).
 - **Universal:** La regla de recurrencia deberá registrarse en `assignedChildren` del catálogo maestro, pero la tarea **solo se inyectará de forma inmediata en la lista del día actual (`todayAssignments`) si la modalidad programada aplica efectivamente a la fecha de hoy** según el evaluador temporal `shouldScheduleApplyOnDate`.
+- **CUANDO** un padre abra `AssignMasterTaskModal` desde `Día a Día` sin una tarea preseleccionada (`targetTask === null`), el sistema deberá mostrar un **buscador de texto y lista seleccionable** con todas las tareas maestras del catálogo; **CUANDO** se abra desde `Biblioteca`, deberá abrirse preseleccionada con la tarea elegida.
 
 ### [REQ-LIB-006] Detección Preventiva de Duplicados en Tareas y Rutinas
 - **SI** se intenta asignar una tarea maestra individual o inyectar una rutina que contiene una tarea que el niño ya tiene activa para la fecha destino, **ENTONCES** el sistema deberá activar el modal `DuplicateDetectionModal` ofreciendo:
@@ -54,8 +55,9 @@
   - **SI** la tarea está programada por **Rango de Fechas / Período (`date_range`)**, **ENTONCES** el sistema deberá ofrecer suspender la ocurrencia de hoy o cancelar el período completo restante.
 - **Universal:** Ante cualquier opción seleccionada de desasignación o pausa, la plantilla maestra en la biblioteca familiar (`masterTasks`) deberá permanecer intacta e inmutable para futuros usos o asignaciones a otros miembros.
 
-### [REQ-LIB-009] Inyección Directa de Rutina a la Jornada
-- **CUANDO** un padre use el botón `"🚀 Inyectar Rutina"` desde la Ficha Diaria de un hijo, el sistema deberá generar las tareas en el orden secuencial de la rutina para la fecha de hoy, aplicando la detección de duplicados correspondiente.
+### [REQ-LIB-009] Inyección Directa y Programación Temporal de Rutina
+- **CUANDO** un padre use el botón `"🚀 Inyectar Rutina"` desde la Ficha Diaria de un hijo o desde la Biblioteca, el sistema deberá ofrecer las mismas **6 modalidades de programación temporal** (`today`, `daily`, `weekdays`, `weekly`, `specific_date`, `date_range`) que `AssignMasterTaskModal`.
+- **CUANDO** la modalidad elegida sea recurrente o futura, deberá registrar la regla en `assignedChildren` de las tareas maestras correspondientes (reutilizando `shouldScheduleApplyOnDate` en `executeDailyReset`) e inyectar en `todayAssignments` únicamente si la modalidad aplica a hoy, aplicando la detección de duplicados correspondiente.
 
 ### [REQ-LIB-010] Visibilidad y Unificación de Tareas de Rutina en el Catálogo General
 - **Universal:** El sistema deberá mostrar en la pestaña *"Banco de Tareas Maestras"* todas las tareas configuradas en el hogar, incluyendo aquellas que forman parte de una o más rutinas, identificándolas con una insignia o etiqueta con el nombre de la rutina asociada (ej. `[🏷️ Rutina Mañanera]`).

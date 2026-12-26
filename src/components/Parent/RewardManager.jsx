@@ -5,13 +5,7 @@ import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { ConfirmActionModal } from '../Common/ConfirmActionModal';
 import { GrantCouponModal } from './GrantCouponModal';
-
-const getLocalDateFromIso = (isoStr) => {
-  if (!isoStr) return '';
-  const d = new Date(isoStr);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+import { formatDateDisplay, getLocalDateFromIso } from '../../utils/dateFormat';
 
 export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModal, onOpenQuickPoints }) => {
   const {
@@ -264,7 +258,7 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
                     </p>
                     <p className="text-[11px] mt-0.5">{reward.lockReason || 'Restricción parental'}</p>
                     {reward.lockUntil && (
-                      <p className="text-[10px] font-bold text-red-900 mt-1">Hasta: {reward.lockUntil}</p>
+                      <p className="text-[10px] font-bold text-red-900 mt-1">Hasta: {formatDateDisplay(reward.lockUntil)}</p>
                     )}
                   </div>
                 )}
@@ -407,7 +401,7 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500 font-semibold">
-                        {child?.avatar} {child?.name} • Emitido: {coupon.issuedDate} •{' '}
+                        {child?.avatar} {child?.name} • Emitido: {formatDateDisplay(coupon.issuedDate)} •{' '}
                         {coupon.origin === 'auto_liquidation'
                           ? `Auto-canje (${coupon.pointsSpent} pts)`
                           : coupon.origin === 'parent_gift'
@@ -416,7 +410,7 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
                       </p>
                       {coupon.lockedUntil && isActive && (
                         <p className="text-[10px] font-bold text-amber-700">
-                          ⏳ En espera por bloqueo hasta: {coupon.lockedUntil}
+                          ⏳ En espera por bloqueo hasta: {formatDateDisplay(coupon.lockedUntil)}
                         </p>
                       )}
                     </div>

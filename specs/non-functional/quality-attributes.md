@@ -25,3 +25,4 @@
 - **Áreas de Toque Mínimas:** Todos los botones interactivos infantiles deben tener un área táctil mínima de $48 \times 48\text{ px}$ (idealmente $56\text{ px}$ en botones principales).
 - **Contraste de Color:** Razón de contraste mínima de $4.5:1$ en todos los textos sobre fondos de color, cumpliendo con WCAG 2.1 AA.
 - **Tipografía:** Tamaños de texto base legibles a distancia de brazo extendido (mínimo `16px` para texto infantil).
+- **Convención de Fechas Visibles:** Toda fecha mostrada en la interfaz de usuario se formatea como **`DD-MM-AAAA`** en hora local (`src/utils/dateFormat.js`), manteniendo el estándar ISO `YYYY-MM-DD` internamente para claves, ordenamiento y contratos.

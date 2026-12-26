@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
+import { formatDateDisplay } from '../../utils/dateFormat';
 
 export const QuickTaskModal = ({ isOpen, onClose, childId, targetDate = null }) => {
   const { addQuickTaskToChildDay, scheduleTaskForDate, getTodayStr, data } = useApp();
@@ -34,6 +35,7 @@ export const QuickTaskModal = ({ isOpen, onClose, childId, targetDate = null }) 
       title: title.trim(),
       points: Math.max(isMandatory ? 0 : 1, Number(points) || 0),
       isMandatory,
+      isEphemeral: !isFutureDate,
       approvalMode: 'kid_request',
       iconSvg,
       note: note.trim()
@@ -53,7 +55,7 @@ export const QuickTaskModal = ({ isOpen, onClose, childId, targetDate = null }) 
       isOpen={isOpen}
       onClose={onClose}
       title={isFutureDate ? `📅 Programar Tarea para ${child.name}` : `➕ Tarea Rápida para ${child.name}`}
-      subtitle={isFutureDate ? `Preprogramada para el ${targetDate}` : 'Asigna una actividad puntual única solo para el día de hoy'}
+      subtitle={isFutureDate ? `Preprogramada para el ${formatDateDisplay(targetDate)}` : 'Asigna una actividad puntual única solo para el día de hoy'}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
@@ -138,7 +140,7 @@ export const QuickTaskModal = ({ isOpen, onClose, childId, targetDate = null }) 
             type="submit"
             className="text-xs font-bold"
           >
-            {isFutureDate ? `Programar para ${targetDate}` : 'Asignar a Hoy'}
+            {isFutureDate ? `Programar para ${formatDateDisplay(targetDate)}` : 'Asignar a Hoy'}
           </ChunkyButton>
         </div>
       </form>

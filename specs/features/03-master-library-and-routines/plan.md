@@ -12,9 +12,10 @@
   - `src/components/Parent/MasterLibrary.jsx`: Pestañas "Banco de Tareas" y "Plantillas de Rutinas", visor interactivo de asignaciones.
   - `src/components/Parent/TaskMasterModal.jsx`: Modal CRUD de tareas maestras.
   - `src/components/Parent/RoutineMasterModal.jsx`: Constructor de rutinas con selección de tareas y orden secuencial.
-  - `src/components/Parent/AssignMasterTaskModal.jsx`: Selector de **6 modalidades** (`today`, `daily`, `weekdays`, `weekly`, `specific_date`, `date_range`).
+  - `src/components/Parent/ScheduleModePicker.jsx`: Componente reutilizable para las 6 modalidades temporales (`today`, `daily`, `weekdays`, `weekly`, `specific_date`, `date_range`).
+  - `src/components/Parent/AssignMasterTaskModal.jsx`: Buscador + selector de tareas maestras (cuando se abre desde `Día a Día`) y `ScheduleModePicker`.
   - `src/components/Parent/UnassignOrPauseModal.jsx`: Diálogo contextual con soporte para todas las modalidades incluyendo `weekdays`.
-  - `src/components/Parent/InjectRoutineModal.jsx` y `src/components/Parent/DuplicateDetectionModal.jsx`.
+  - `src/components/Parent/InjectRoutineModal.jsx` y `src/components/Parent/DuplicateDetectionModal.jsx`: Inyección y programación temporal de rutinas con `ScheduleModePicker`.
   - `src/context/AppContext.jsx`: `assignMasterTaskToChild`, `injectRoutineToChild`, `unassignOrPauseChildTask`, `shouldScheduleApplyOnDate`.
   - `src/test/features/03-master-library-and-routines.test.jsx`.
 
@@ -33,6 +34,8 @@
 - [x] `TASK-LIB-09`: Integrar `shouldScheduleApplyOnDate` y expiración dinámica de pausas (`pausedUntil`) y omisiones (`skippedDate`). (`[REQ-LIB-005]`, `[REQ-LIB-008]`)
 - [x] `TASK-LIB-10`: Ampliar `src/test/features/03-master-library-and-routines.test.jsx` cubriendo `weekdays` en asignación y pausa. (`[REQ-LIB-005]`, `[REQ-LIB-008]`)
 - [x] `TASK-LIB-11`: Habilitar edición de tareas maestras y plantillas de rutinas desde `MasterLibrary.jsx` conectando `App.jsx`, sincronizando estado en `TaskMasterModal.jsx` y `RoutineMasterModal.jsx`, normalizando `orderIndex` en `saveMasterRoutine` y cubriendo ambos flujos en `03-master-library-and-routines.test.jsx` (`[REQ-LIB-002]`, `[REQ-LIB-003]`, `[REQ-LIB-004]`).
+- [x] `TASK-LIB-12`: Pasar `targetTask = null` desde `Día a Día` en `App.jsx` y añadir buscador + selector de tareas maestras en `AssignMasterTaskModal.jsx` cuando no hay tarea preseleccionada, cubriendo el flujo en `03-master-library-and-routines.test.jsx`. (`[REQ-LIB-005]`)
+- [x] `TASK-LIB-13`: Extraer componente reutilizable `ScheduleModePicker.jsx` e integrarlo en `AssignMasterTaskModal.jsx` e `InjectRoutineModal.jsx`; extender `injectRoutine` en `AppContext.jsx` y `DuplicateDetectionModal` en `App.jsx` para soportar las 6 modalidades temporales y registrar reglas en `masterTasks.assignedChildren`. (`[REQ-LIB-009]`)
 
 ---
 

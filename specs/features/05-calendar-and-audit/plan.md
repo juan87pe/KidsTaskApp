@@ -8,9 +8,11 @@
 ## 1. Target Scope & File Boundary
 
 - **Modify:**
-  - `src/components/Parent/ParentDashboard.jsx`: Fecha local actual alineada con `getTodayStr()` y lista compacta `"Auditoría & Calendario Histórico"` de tareas faltantes (`unreviewed` + `missed`) con salto directo al día exacto.
-  - `src/components/Calendar/ParentCalendarAudit.jsx`: Calendario mensual sincronizado con `selectedCalendarDate`, navegación de mes/año, botón `Ir a Hoy`, selector `Calendario` | `Historial de Sucesos`, mapa de calor tetracolor (🟢/🟡/🔴/⚪) + indicador `📅 prog.`, candado de seguridad (`isAuditEditUnlocked`, `Habilitar Edición de Auditoría` / `Bloquear Edición`), confirmaciones modales, toast `Deshacer` de 6 s (`ActionToast.jsx`) y panel de detalle para pasado (auditoría), hoy (vivo) y futuro (programación).
-  - `src/components/Calendar/ChildEventHistory.jsx`: Línea de tiempo unificada de sucesos por niño con filtros por categoría.
+  - `src/App.jsx`: Botón `Settings` (`Ajustes del Hogar`) movido al encabezado azul superior alineado a `max-w-2xl` con el mismo padding horizontal que `<main>`.
+  - `src/utils/dateFormat.js`: Utilidad compartida `formatDateDisplay` (`DD-MM-AAAA`) y `getLocalDateFromIso` para visualización uniforme en hora local.
+  - `src/components/Parent/ParentDashboard.jsx`: Fecha local actual (`DD-MM-AAAA`), widget `Cupones Activos` debajo de `Restricciones` (máximo 5 + `"y N más..."` y botón `Gestionar`) y lista compacta `"Auditoría & Calendario Histórico"` de tareas faltantes (`unreviewed` + `missed`).
+  - `src/components/Calendar/ParentCalendarAudit.jsx`: Apertura en `Hoy` por defecto, barra compacta (`‹` `<input type="date">` `›` + `Hoy` + `Ver mes ▾` colapsado por defecto), pestaña `<Fecha seleccionada / Hoy>` | `Historial de Sucesos`, candado de seguridad (`isAuditEditUnlocked`), confirmaciones modales y toast `Deshacer` de 6 s (`ActionToast.jsx`).
+  - `src/components/Calendar/ChildEventHistory.jsx`: Línea de tiempo filtrada estrictamente a la fecha seleccionada en hora local con filtros por categoría.
   - `src/components/Parent/QuickTaskModal.jsx`: Soporte opcional `targetDate` y reinicio de formulario para preprogramar tareas en fechas futuras.
   - `src/components/Kid/KidCalendarAchievements.jsx`: Calendario infantil de logros en modo solo lectura.
   - `src/context/AppContext.jsx`: `selectedCalendarDate` / `setSelectedCalendarDate`, `getMissingPastTasks()`, `modifyPastTaskValidation(dateStr, childId, taskId)`, `refundPastRedemption(dateStr, childId, redemptionId)`, `undoRefundPastRedemption(...)`, `refundRedemption(redemptionId, childId, dateStr)`, `revertPastBonusOrPenalty(dateStr, childId, itemId, itemType)`, `undoRevertPastBonusOrPenalty(...)`, `scheduleTaskForDate(childId, dateStr, taskData)`, `removeScheduledTask(scheduledTaskId)`, `getTodayStr()` y materialización de `scheduledTasks` en `executeDailyReset`.
@@ -30,6 +32,7 @@
 - [x] `TASK-CAL-08`: Crear `ChildEventHistory.jsx` integrado en `ParentCalendarAudit.jsx` (`Calendario` | `Historial de Sucesos`), añadir `ConfirmActionModal` para anulación/reembolso/quitar programada y añadir Escenario 12. (`[REQ-CAL-010]`)
 - [x] `TASK-CAL-09`: Sincronizar `ParentCalendarAudit.jsx` con `selectedCalendarDate` (hijo, mes, año y día), añadir fecha local actual en `ParentDashboard.jsx` y reemplazar el texto extenso de `"Auditoría & Calendario Histórico"` por la lista compacta de tareas `unreviewed` y `missed` de días anteriores con salto directo al día. (`[REQ-CAL-011]`)
 - [x] `TASK-CAL-10`: Añadir candado de seguridad (`Habilitar Edición de Auditoría` con confirmación en `ConfirmActionModal`, deshabilitando botones de modificación/reembolso por defecto y re-bloqueando al cambiar fecha/hijo/pestaña) y toast `Deshacer` de 6 s tras reembolsar canje (`undoRefundPastRedemption`) o anular bono/sanción (`undoRevertPastBonusOrPenalty`) respetando ledger append-only. (`[REQ-CAL-005]`, `[REQ-CAL-006]`, `[REQ-CAL-012]`)
+- [x] `TASK-CAL-11`: Compactar `ParentCalendarAudit.jsx` (selector de fecha + `Hoy` + `Ver mes` colapsado), filtrar `ChildEventHistory.jsx` únicamente a `selectedDate` en hora local, añadir `Cupones Activos` en `ParentDashboard.jsx`, mover `Settings` al encabezado azul alineado (`max-w-2xl`) y unificar fechas visibles a `DD-MM-AAAA` mediante `src/utils/dateFormat.js`. (`[REQ-CAL-001]`, `[REQ-CAL-010]`, `[REQ-CAL-011]`)
 
 ---
 

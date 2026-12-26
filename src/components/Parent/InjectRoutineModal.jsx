@@ -1,31 +1,60 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { ScheduleModePicker } from './ScheduleModePicker';
 import { useApp } from '../../context/AppContext';
-import { Zap, Check, AlertTriangle } from 'lucide-react';
+import { Check } from 'lucide-react';
 
 export const InjectRoutineModal = ({ isOpen, onClose, targetChildId, onTriggerDuplicateModal, initialRoutineId }) => {
-  const { data, checkDuplicatesForRoutine, injectRoutine } = useApp();
+  const { data, checkDuplicatesForRoutine, injectRoutine, shouldScheduleApplyOnDate, getTodayStr } = useApp();
   const [selectedRoutineId, setSelectedRoutineId] = useState(initialRoutineId || data.masterRoutines[0]?.id || '');
   const [selectedChildId, setSelectedChildId] = useState(targetChildId || data.children[0]?.id || 'child-mateo');
+  const [scheduleType, setScheduleType] = useState('today');
+  const [selectedDays, setSelectedDays] = useState([]);
+  const [specificDate, setSpecificDate] = useState('2026-08-30');
+  const [startDate, setStartDate] = useState('2026-08-30');
+  const [endDate, setEndDate] = useState('2026-09-05');
 
   useEffect(() => {
+    if (!isOpen) return;
     if (initialRoutineId) setSelectedRoutineId(initialRoutineId);
     if (targetChildId) setSelectedChildId(targetChildId);
+    setScheduleType('today');
+    setSelectedDays([]);
   }, [initialRoutineId, targetChildId, isOpen]);
 
   if (!isOpen) return null;
 
   const child = data.children.find(c => c.id === selectedChildId) || data.children[0];
 
+  const toggleDay = (dayName) => {
+    setSelectedDays(prev =>
+      prev.includes(dayName) ? prev.filter(d => d !== dayName) : [...prev, dayName]
+    );
+  };
+
   const handleInject = () => {
-    const dups = checkDuplicatesForRoutine(selectedChildId, selectedRoutineId);
-    if (dups.length > 0) {
-      // Trigger prevention duplicate modal
-      onTriggerDuplicateModal(selectedChildId, selectedRoutineId, dups);
+    let details = '';
+    if (scheduleType === 'weekly') {
+      details = selectedDays.join(' y ');
+    } else if (scheduleType === 'specific_date') {
+      details = specificDate;
+    } else if (scheduleType === 'date_range') {
+      details = `${startDate} al ${endDate}`;
+    }
+
+    const todayStr = getTodayStr ? getTodayStr() : new Date().toISOString().slice(0, 10);
+    const willApplyToday = shouldScheduleApplyOnDate
+      ? shouldScheduleApplyOnDate({ scheduleType, scheduleDetails: details || (scheduleType === 'today' ? todayStr : '') }, todayStr)
+      : scheduleType === 'today' || scheduleType === 'daily';
+
+    const dups = willApplyToday ? checkDuplicatesForRoutine(selectedChildId, selectedRoutineId) : [];
+    if (willApplyToday && dups.length > 0 && onTriggerDuplicateModal) {
+      // Trigger prevention duplicate modal preserving selected schedule
+      onTriggerDuplicateModal(selectedChildId, selectedRoutineId, dups, scheduleType, details);
       onClose();
     } else {
-      injectRoutine(selectedChildId, selectedRoutineId, false);
+      injectRoutine(selectedChildId, selectedRoutineId, false, scheduleType, details);
       onClose();
     }
   };
@@ -35,7 +64,7 @@ export const InjectRoutineModal = ({ isOpen, onClose, targetChildId, onTriggerDu
       isOpen={isOpen}
       onClose={onClose}
       title="🚀 Inyectar Rutina a la Jornada"
-      subtitle={`Carga la secuencia completa de tareas en la lista de hoy de ${child.name}`}
+      subtitle={`Carga o programa la secuencia de tareas para ${child.name}`}
     >
       <div className="space-y-4">
         
@@ -96,6 +125,20 @@ export const InjectRoutineModal = ({ isOpen, onClose, targetChildId, onTriggerDu
           </div>
         </div>
 
+        {/* Programación Temporal (6 Modalidades [REQ-LIB-009]) */}
+        <ScheduleModePicker
+          scheduleType={scheduleType}
+          onChangeScheduleType={setScheduleType}
+          selectedDays={selectedDays}
+          onToggleDay={toggleDay}
+          specificDate={specificDate}
+          onChangeSpecificDate={setSpecificDate}
+          startDate={startDate}
+          onChangeStartDate={setStartDate}
+          endDate={endDate}
+          onChangeEndDate={setEndDate}
+        />
+
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
@@ -110,7 +153,7 @@ export const InjectRoutineModal = ({ isOpen, onClose, targetChildId, onTriggerDu
             onClick={handleInject}
             className="text-xs font-bold"
           >
-            Inyectar Rutina 🚀
+            {scheduleType === 'today' ? 'Inyectar Rutina 🚀' : 'Programar Rutina 📅'}
           </ChunkyButton>
         </div>
 

@@ -35,6 +35,7 @@
 - [x] `TASK-REW-09`: Añadir franja compacta `Dar Bono (puntos)` / `Sanción (puntos)` en `RewardManager.jsx` reutilizando `QuickPointsModal` y cubrir con Escenario 13. (`[REQ-GAM-001]`, `[REQ-GAM-002]`)
 - [x] `TASK-REW-10`: Extender `RewardLockModal.jsx` con modo de selección múltiple (buscador + checkboxes) al abrirse desde `Inicio 360°`, marcar/deshabilitar premios `Ya bloqueado`, reiniciar `duration` y `reason` al reabrir, y añadir `lockRewards(rewardIds, lockConfig)` no-alternante en `AppContext.jsx`. (`[REQ-REW-004]`)
 - [x] `TASK-REW-11`: Crear componente reutilizable `RewardSearchPicker.jsx` para búsqueda por texto; extender `GrantCouponModal.jsx` con selector opcional de premio, restricción de premios bloqueados y recálculo de `selectedChildId`; añadir botón `Dar Cupón` en `Inicio 360°` y en la barra superior de `Premios`, deshabilitando `Dar Cupón` en tarjetas bloqueadas. (`[REQ-REW-009]`)
+- [x] `TASK-REW-12`: Renombrar solicitudes en `ApprovalsHub.jsx` a `"Solicitudes de Canje por Cupones"` / `"Autorizar Cupón 🎟️"` y añadir confirmación amigable (`ConfirmActionModal`) en `KidRewardStore.jsx` antes de apartar puntos. (`[REQ-REW-006]`, `[REQ-REW-007]`)
 
 ---
 

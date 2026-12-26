@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { AppProvider, useApp } from '../../context/AppContext';
 import { App } from '../../App';
+import { formatDateDisplay } from '../../utils/dateFormat';
 import { INITIAL_DATA } from '../../data/initialData';
 
 describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroactivas (BDD Scenarios)', () => {
@@ -33,6 +34,19 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     });
   };
 
+  const selectDateInCalendar = async (dateStr) => {
+    const input = screen.getByLabelText(/Seleccionar fecha/i);
+    fireEvent.change(input, { target: { value: dateStr } });
+    await waitFor(() => {
+      expect(input).toHaveValue(dateStr);
+    });
+  };
+
+  const expandMonthGrid = () => {
+    const btn = screen.queryByRole('button', { name: /Ver mes/i });
+    if (btn) fireEvent.click(btn);
+  };
+
   const unlockAuditEdit = async () => {
     const unlockBtn = screen.getByRole('button', { name: /Habilitar Edición de Auditoría/i });
     fireEvent.click(unlockBtn);
@@ -56,11 +70,10 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     await unlockParentCalendar();
 
     // Y navega a la fecha "2026-08-24" donde Mateo tiene la tarea "Ordenar habitación" (+20) omitida
-    const dayBtn = screen.getByRole('button', { name: /24 Ago 2026/i });
-    fireEvent.click(dayBtn);
+    await selectDateInCalendar('2026-08-24');
 
     await waitFor(() => {
-      expect(screen.getByText('2026-08-24 (Mateo)')).toBeInTheDocument();
+      expect(screen.getByText('24-08-2026 (Mateo)')).toBeInTheDocument();
     });
 
     const taskTitle = screen.getByText('Ordenar habitación');
@@ -101,11 +114,10 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     await unlockParentCalendar();
 
     // Dado que en el día "2026-08-25" Mateo tiene la tarea "Hacer la cama" (+20) aprobada
-    const dayBtn = screen.getByRole('button', { name: /25 Ago 2026/i });
-    fireEvent.click(dayBtn);
+    await selectDateInCalendar('2026-08-25');
 
     await waitFor(() => {
-      expect(screen.getByText('2026-08-25 (Mateo)')).toBeInTheDocument();
+      expect(screen.getByText('25-08-2026 (Mateo)')).toBeInTheDocument();
     });
 
     const taskTitle = screen.getByText('Hacer la cama');
@@ -146,8 +158,7 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     await unlockParentCalendar();
 
     // Dado que el día "2026-08-24" Mateo canjeó "30 mins de Consola" (100 pts)
-    const dayBtn = screen.getByRole('button', { name: /24 Ago 2026/i });
-    fireEvent.click(dayBtn);
+    await selectDateInCalendar('2026-08-24');
 
     await waitFor(() => {
       expect(screen.getByText(/30 mins de Consola/i)).toBeInTheDocument();
@@ -222,8 +233,9 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
 
     await unlockParentCalendar();
 
-    // Verificamos que por defecto se muestra Mateo
-    expect(screen.getByText(/2026-08-25 \(Mateo\)/i)).toBeInTheDocument();
+    // Seleccionamos 2026-08-25 para verificar Mateo
+    await selectDateInCalendar('2026-08-25');
+    expect(screen.getByText(/25-08-2026 \(Mateo\)/i)).toBeInTheDocument();
 
     // Conmutamos a Sofía en las píldoras de hijos
     const sofiaPill = screen.getByRole('button', { name: /Sofía/i });
@@ -231,7 +243,7 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
 
     // Entonces la vista de auditoría se actualiza para Sofía
     await waitFor(() => {
-      expect(screen.getByText(/2026-08-25 \(Sofía\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/25-08-2026 \(Sofía\)/i)).toBeInTheDocument();
     });
 
     // Y se muestran las tareas de Sofía para esa fecha (ej: "Guardar peluches")
@@ -248,11 +260,10 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     await unlockParentCalendar();
 
     // Dado que navegamos a la fecha "2026-08-23" de Mateo
-    const dayBtn = screen.getByRole('button', { name: /23 Ago 2026/i });
-    fireEvent.click(dayBtn);
+    await selectDateInCalendar('2026-08-23');
 
     await waitFor(() => {
-      expect(screen.getByText('2026-08-23 (Mateo)')).toBeInTheDocument();
+      expect(screen.getByText('23-08-2026 (Mateo)')).toBeInTheDocument();
     });
 
     // Entonces la sanción NO aparece listada dentro de las tareas ordinarias
@@ -289,6 +300,10 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     );
 
     await unlockParentCalendar();
+
+    // El mapa mensual inicia colapsado; lo desplegamos con "Ver mes" en agosto 2026
+    await selectDateInCalendar('2026-08-25');
+    expandMonthGrid();
 
     // Agosto 2026 tiene datos semilla de 4 estados: 25=full (🟢), 24=partial (🟡), 23=missed (🔴), 22=empty (⚪)
     expect(screen.getByTestId('cal-day-2026-08-25')).toHaveTextContent('🟢');
@@ -386,9 +401,9 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     expect(appContextValue.data.children.find(c => c.id === 'child-mateo').totalPointsEarned).toBe(250);
 
     // 1) Caso A: Revocar tarea en ciclo cerrado (2026-08-25) eligiendo "Solo registro histórico" NO toca currentPoints de hoy ni degrada el nivel
-    fireEvent.click(screen.getByTestId('cal-day-2026-08-25'));
+    await selectDateInCalendar('2026-08-25');
     await waitFor(() => {
-      expect(screen.getByText('2026-08-25 (Mateo)')).toBeInTheDocument();
+      expect(screen.getByText('25-08-2026 (Mateo)')).toBeInTheDocument();
     });
     await unlockAuditEdit();
     const bedContainer = screen.getByText('Hacer la cama').closest('div[class*="rounded-squircle-sm"]');
@@ -406,9 +421,9 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     });
 
     // 2) Opción B2: Validar tarea olvidada en ciclo cerrado (2026-08-24) SÍ emite Bono de Justicia hoy
-    fireEvent.click(screen.getByTestId('cal-day-2026-08-24'));
+    await selectDateInCalendar('2026-08-24');
     await waitFor(() => {
-      expect(screen.getByText('2026-08-24 (Mateo)')).toBeInTheDocument();
+      expect(screen.getByText('24-08-2026 (Mateo)')).toBeInTheDocument();
     });
     await unlockAuditEdit();
     const roomContainer = screen.getByText('Ordenar habitación').closest('div[class*="rounded-squircle-sm"]');
@@ -578,15 +593,16 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
 
     await unlockParentCalendar();
 
-    // 1) Pulsar "Ir a Hoy" muestra la jornada viva actual
-    fireEvent.click(screen.getByRole('button', { name: /Ir a Hoy/i }));
+    // 1) Abre por defecto en Hoy y el botón "Hoy" mantiene la jornada viva actual
+    fireEvent.click(screen.getByRole('button', { name: /📍 Hoy/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/Jornada Actual \(Hoy\)/i)).toBeInTheDocument();
-      expect(screen.getByText(`${todayStr} (Mateo)`)).toBeInTheDocument();
+      expect(screen.getByText(`${formatDateDisplay(todayStr)} (Mateo)`)).toBeInTheDocument();
     });
 
-    // 2) Navegar al día siguiente (cambiando de mes si cruza fin de mes)
+    // 2) Expandir mapa del mes y navegar al día siguiente (cambiando de mes si cruza fin de mes)
+    expandMonthGrid();
     if (tomorrow.getMonth() !== now.getMonth()) {
       fireEvent.click(screen.getByRole('button', { name: /Mes siguiente/i }));
     }
@@ -599,7 +615,7 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
 
     await waitFor(() => {
       expect(screen.getByText(/Programación de Día Futuro/i)).toBeInTheDocument();
-      expect(screen.getByText(`${tomorrowStr} (Mateo)`)).toBeInTheDocument();
+      expect(screen.getByText(`${formatDateDisplay(tomorrowStr)} (Mateo)`)).toBeInTheDocument();
       expect(screen.getByText(/Tareas Recurrentes Previstas/i)).toBeInTheDocument();
     });
 
@@ -611,7 +627,7 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     fireEvent.change(screen.getByPlaceholderText(/Llevar la basura/i), {
       target: { value: 'Preparar disfraz del cole' }
     });
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`Programar para ${tomorrowStr}`, 'i') }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`Programar para ${formatDateDisplay(tomorrowStr)}`, 'i') }));
 
     await waitFor(() => {
       expect(screen.getByText('Preparar disfraz del cole')).toBeInTheDocument();
@@ -813,8 +829,8 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     // Al pulsar "Ordenar escritorio" debe saltar a Calendario en 2026-07-15 para Sofía
     fireEvent.click(missedBtn);
     await waitFor(() => {
-      expect(screen.getByText(/2026-07-15 \(Sofía\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/Julio 2026/i)).toBeInTheDocument();
+      expect(screen.getByText(/15-07-2026 \(Sofía\)/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Seleccionar fecha/i)).toHaveValue('2026-07-15');
       expect(screen.getByText('Ordenar escritorio')).toBeInTheDocument();
     });
   });
@@ -836,9 +852,9 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     await unlockParentCalendar();
 
     // Navegar a 2026-08-24 (Mateo): botones deshabilitados por defecto
-    fireEvent.click(screen.getByRole('button', { name: /24 Ago 2026/i }));
+    await selectDateInCalendar('2026-08-24');
     await waitFor(() => {
-      expect(screen.getByText('2026-08-24 (Mateo)')).toBeInTheDocument();
+      expect(screen.getByText('24-08-2026 (Mateo)')).toBeInTheDocument();
     });
 
     const refundBtnLocked = screen.getByRole('button', { name: /Anular y Reembolsar Canje \(\+100\)/i });
@@ -873,9 +889,9 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     });
 
     // Al cambiar de fecha (2026-08-23), vuelve a bloquearse automáticamente
-    fireEvent.click(screen.getByRole('button', { name: /23 Ago 2026/i }));
+    await selectDateInCalendar('2026-08-23');
     await waitFor(() => {
-      expect(screen.getByText('2026-08-23 (Mateo)')).toBeInTheDocument();
+      expect(screen.getByText('23-08-2026 (Mateo)')).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /Habilitar Edición de Auditoría/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Anular Sanción \(\+10\)/i })).toBeDisabled();
@@ -897,6 +913,110 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Anular Sanción \(\+10\)/i })).toBeInTheDocument();
       expect(screen.getByText(/⭐ Balance Neto: \+10 pts/i)).toBeInTheDocument();
+    });
+  });
+
+  it('Escenario 15: Opción "Fue aprobada por error" en días pasados devuelve a no realizada sin marcar mal realizada [REQ-CAL-004]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentCalendar();
+
+    // 2026-08-25 Mateo tiene "Hacer la cama" aprobada
+    await selectDateInCalendar('2026-08-25');
+    await waitFor(() => {
+      expect(screen.getByText('25-08-2026 (Mateo)')).toBeInTheDocument();
+    });
+
+    await unlockAuditEdit();
+    const bedRow = screen.getByText('Hacer la cama').closest('div[class*="rounded-squircle-sm"]');
+    fireEvent.click(within(bedRow).getByRole('button', { name: /Modificar Validación \/ Desmarcar/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Modificar Tarea Aprobada/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Fue aprobada por error/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Deshacer Aprobación/i }));
+
+    await waitFor(() => {
+      expect(within(bedRow).getByText('No realizada (aprobación deshecha)')).toBeInTheDocument();
+      expect(within(bedRow).queryByText('Mal realizada / Incompleta')).not.toBeInTheDocument();
+    });
+  });
+
+  it('Escenario 16: Cupones Activos en Inicio 360°, Ajustes en encabezado azul e Historial filtrado solo por fecha [REQ-CAL-010] [REQ-CAL-011]', async () => {
+    const seeded = JSON.parse(JSON.stringify(INITIAL_DATA));
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const nowIso = now.toISOString();
+    seeded.coupons = Array.from({ length: 6 }, (_, i) => ({
+      id: `cpn-act-${i + 1}`,
+      familyId: 'fam-rodriguez',
+      childId: 'child-mateo',
+      rewardId: 'rew-1',
+      rewardTitle: `Cupón Activo ${i + 1}`,
+      iconSvg: '🎟️',
+      origin: 'parent_gift',
+      pointsSpent: 0,
+      status: 'active',
+      issuedAt: nowIso,
+      issuedDate: i === 0 ? '2026-08-20' : todayStr,
+      issuedBy: 'Papá'
+    }));
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify(seeded));
+
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    fireEvent.click(screen.getByText('Ingresar con PIN'));
+    ['1', '2', '3', '4'].forEach(d => fireEvent.click(screen.getByRole('button', { name: d })));
+    await waitFor(() => {
+      expect(screen.getByTestId('active-coupons-widget')).toBeInTheDocument();
+    });
+
+    // Ajustes está en el encabezado azul (un único botón)
+    const header = document.querySelector('header');
+    expect(within(header).getByRole('button', { name: /Ajustes del Hogar/i })).toBeInTheDocument();
+    expect(screen.getAllByTitle('Ajustes del Hogar')).toHaveLength(1);
+
+    // Cupones activos: muestra 5 y aviso "y 1 más..."
+    const couponsWidget = screen.getByTestId('active-coupons-widget');
+    expect(within(couponsWidget).getByText('y 1 más...')).toBeInTheDocument();
+
+    // Ir a Calendario -> Historial de Sucesos: hoy NO debe mostrar el cupón emitido el 2026-08-20
+    fireEvent.click(screen.getAllByRole('button', { name: /Calendario/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Seleccionar fecha/i)).toHaveValue(todayStr);
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Historial de Sucesos/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Cupón emitido: Cupón Activo 2/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Cupón emitido: Cupón Activo 1/i)).not.toBeInTheDocument();
+    });
+
+    // Al cambiar a 2026-08-20 sí aparece únicamente el de esa fecha
+    await selectDateInCalendar('2026-08-20');
+    fireEvent.click(screen.getByRole('button', { name: /Historial de Sucesos/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Cupón emitido: Cupón Activo 1/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Cupón emitido: Cupón Activo 2/i)).not.toBeInTheDocument();
+    });
+
+    // Gestionar en Cupones Activos lleva a Premios
+    fireEvent.click(screen.getAllByRole('button', { name: /Inicio 360°/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByTestId('active-coupons-widget')).toBeInTheDocument();
+    });
+    fireEvent.click(within(screen.getByTestId('active-coupons-widget')).getByRole('button', { name: /Gestionar/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Catálogo de Recompensas/i)).toBeInTheDocument();
     });
   });
 });

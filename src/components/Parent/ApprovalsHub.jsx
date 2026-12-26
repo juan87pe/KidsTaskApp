@@ -4,6 +4,7 @@ import { CheckCircle2, XCircle, Clock, Gift, CheckCheck, BellRing } from 'lucide
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { ConfirmActionModal } from '../Common/ConfirmActionModal';
+import { formatDateDisplay } from '../../utils/dateFormat';
 
 export const ApprovalsHub = () => {
   const {
@@ -114,7 +115,7 @@ export const ApprovalsHub = () => {
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-extrabold text-[#1E3A5F]">{child?.name}</span>
                         <span className="text-[10px] font-bold bg-orange-200 text-orange-900 px-2 py-0.5 rounded-full">
-                          Del {dateStr} {task.completedAt ? `(${task.completedAt})` : ''}
+                          Del {formatDateDisplay(dateStr)} {task.completedAt ? `(${task.completedAt})` : ''}
                         </span>
                       </div>
                       <h4 className="font-bold text-sm text-[#1E3A5F] mt-0.5">{task.title}</h4>
@@ -226,18 +227,18 @@ export const ApprovalsHub = () => {
         )}
       </div>
 
-      {/* Bloque 2: Autorización de Canjes de Premios */}
+      {/* Bloque 2: Autorización de Canjes por Cupones */}
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between px-1">
           <h3 className="text-base font-extrabold text-[#1E3A5F] flex items-center gap-2">
             <Gift size={16} className="text-purple-500" />
-            <span>Solicitudes de Canje de Premios ({pendingRedemptions.length})</span>
+            <span>Solicitudes de Canje por Cupones ({pendingRedemptions.length})</span>
           </h3>
         </div>
 
         {pendingRedemptions.length === 0 ? (
           <div className="p-6 text-center bg-white rounded-squircle-lg border-2 border-slate-200 text-slate-400 text-xs font-semibold">
-            🎁 No hay canjes de premios pendientes
+            🎟️ No hay canjes por cupones pendientes
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -265,7 +266,7 @@ export const ApprovalsHub = () => {
                         </span>
                         {isReservedFromPrevCycle && (
                           <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                            🔒 Apartado del {red.requestedDate}
+                            🔒 Apartado del {formatDateDisplay(red.requestedDate)}
                           </span>
                         )}
                       </div>
@@ -297,7 +298,7 @@ export const ApprovalsHub = () => {
                       }`}
                     >
                       <Gift size={15} />
-                      <span>Autorizar Canje 🎁</span>
+                      <span>Autorizar Cupón 🎟️</span>
                     </button>
                     <button
                       onClick={() => setConfirmDenyRedemption(red)}

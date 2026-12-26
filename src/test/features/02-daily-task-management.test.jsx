@@ -37,6 +37,12 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
     const actionBtn = within(taskCard).getByRole('button', { name: /¡Ya la hice! 🚀/i });
     fireEvent.click(actionBtn);
 
+    // Confirmar en el modal amigable para el niño
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sí, ¡ya la hice!/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, ¡ya la hice!/i }));
+
     // El botón es reemplazado por la píldora "Esperando a papá/mamá ⏳"
     await waitFor(() => {
       expect(within(taskCard).getByText(/Esperando a papá\/mamá ⏳/i)).toBeInTheDocument();
@@ -216,6 +222,10 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
     // Mateo pulsa directamente en "Ordenar juguetes" (no lineal)
     const toyActionBtn = within(toyTask).getByRole('button', { name: /¡Ya la hice! 🚀/i });
     fireEvent.click(toyActionBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sí, ¡ya la hice!/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sí, ¡ya la hice!/i }));
 
     // Toy task pasa a "Esperando a papá/mamá ⏳"
     await waitFor(() => {
@@ -343,7 +353,7 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
     });
   });
 
-  it('Escenario 10: Edición rápida en línea actualiza tarea diaria sin mutar catálogo maestro [REQ-TASK-009]', async () => {
+  it('Escenario 10: Edición rápida en línea bloquea título en tarea maestra y permite editar título en tarea rápida única [REQ-TASK-009]', async () => {
     let appContextValue;
     const TestConsumer = () => {
       appContextValue = useApp();
@@ -369,23 +379,52 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
       expect(appContextValue.activeRole).toBe('parent');
     });
 
-    const originalMasterTitle = appContextValue.data.masterTasks.find(m => m.id === 'mt-1')?.title;
+    // 1) Tarea vinculada a masterTaskId ("Hacer la cama", mt-1): título bloqueado, puntos editables
     const editBtns = screen.getAllByTitle('Editar tarea de hoy');
     fireEvent.click(editBtns[0]);
 
     const titleInput = screen.getByLabelText('Editar título');
-    fireEvent.change(titleInput, { target: { value: 'Hacer la cama (extra prolija)' } });
+    expect(titleInput).toBeDisabled();
+    expect(screen.getByText(/Título vinculado a la Biblioteca/i)).toBeInTheDocument();
 
     const pointsInput = screen.getByLabelText('Editar puntos');
     fireEvent.change(pointsInput, { target: { value: '35' } });
-
     fireEvent.click(screen.getByLabelText('Guardar edición'));
 
     await waitFor(() => {
-      expect(screen.getByText('Hacer la cama (extra prolija)')).toBeInTheDocument();
+      expect(screen.getByText('Hacer la cama')).toBeInTheDocument();
+      expect(screen.getByText(/\+35 pts/i)).toBeInTheDocument();
     });
 
-    expect(appContextValue.data.masterTasks.find(m => m.id === 'mt-1')?.title).toBe(originalMasterTitle);
+    // Incluso si se intenta mutar el título por contexto, editDailyTask lo ignora si hay masterTaskId
+    const linked = appContextValue.data.todayAssignments.find(a => a.masterTaskId === 'mt-1');
+    act(() => {
+      appContextValue.editDailyTask(linked.id, { title: 'Hacer la cama 2' });
+    });
+    expect(appContextValue.data.todayAssignments.find(a => a.id === linked.id).title).toBe('Hacer la cama');
+
+    // 2) Tarea rápida única (sin masterTaskId): título, puntos y nota sí son editables
+    act(() => {
+      appContextValue.addQuickTaskToChildDay('child-mateo', {
+        title: 'Recado puntual',
+        points: 10
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Recado puntual')).toBeInTheDocument();
+    });
+
+    const quickCard = screen.getByText('Recado puntual').closest('div[class*="border-2"]');
+    fireEvent.click(within(quickCard).getByTitle('Editar tarea de hoy'));
+    const quickTitleInput = screen.getByLabelText('Editar título');
+    expect(quickTitleInput).not.toBeDisabled();
+    fireEvent.change(quickTitleInput, { target: { value: 'Recado puntual editado' } });
+    fireEvent.click(screen.getByLabelText('Guardar edición'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Recado puntual editado')).toBeInTheDocument();
+    });
   });
 
   it('Escenario 11: Tarea obligatoria bloquea canjes en la tienda hasta su aprobación [REQ-TASK-013]', async () => {
@@ -477,6 +516,160 @@ describe('Feature 02: Gestión Diaria de Tareas y Aprobaciones (BDD Scenarios)',
       const mateo = appContextValue.data.children.find(c => c.id === 'child-mateo');
       expect(mateo.currentPoints).toBe(ptsBefore + 10);
       expect(appContextValue.getUnreviewedPastTasks().length).toBe(0);
+    });
+  });
+
+  it('Escenario 13: Deshacer aprobación accidental en Día a Día (toast 6 s y "Fue aprobada por error") [REQ-TASK-005] [REQ-CAL-004]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    // Entrar a Modo Padres -> Día a Día
+    fireEvent.click(screen.getByText('Ingresar con PIN'));
+    ['1', '2', '3', '4'].forEach(d => fireEvent.click(screen.getByRole('button', { name: d })));
+    await waitFor(() => {
+      expect(screen.getByText(/Modo Padres/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /Día a Día/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Ficha Diaria:/i)).toBeInTheDocument();
+    });
+
+    // 1) Aprobar una tarea pendiente ("Deberes de Matemáticas") y deshacer desde el toast
+    const mathCard = screen.getByText('Deberes de Matemáticas').closest('div[class*="border-2"]');
+    const beforePts = appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints;
+    fireEvent.click(within(mathCard).getByRole('button', { name: /Marcar/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Deshacer/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Deshacer/i }));
+    await waitFor(() => {
+      expect(appContextValue.data.todayAssignments.find(a => a.title === 'Deberes de Matemáticas').status).toBe('pending');
+      expect(appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints).toBe(beforePts);
+    });
+
+    // 2) En una tarea ya aprobada ("Hacer la cama"), usar "Fue aprobada por error"
+    const bedCard = screen.getByText('Hacer la cama').closest('div[class*="border-2"]');
+    fireEvent.click(within(bedCard).getByRole('button', { name: /Aprobada/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Modificar Tarea Aprobada/i)).toBeInTheDocument();
+      expect(screen.getByText(/Fue aprobada por error/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Fue aprobada por error/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Deshacer Aprobación/i }));
+
+    await waitFor(() => {
+      const bedTask = appContextValue.data.todayAssignments.find(a => a.title === 'Hacer la cama');
+      expect(bedTask.status).toBe('pending');
+      expect(bedTask.resolutionType).toBeNull();
+    });
+  });
+
+  it('Escenario 14: Tarea rápida efímera muestra insignia visual y reordenamiento mediante asa de 6 puntos [REQ-TASK-002] [REQ-TASK-015]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    // Entrar a Modo Padres -> Día a Día
+    fireEvent.click(screen.getByText('Ingresar con PIN'));
+    ['1', '2', '3', '4'].forEach(d => fireEvent.click(screen.getByRole('button', { name: d })));
+    await waitFor(() => {
+      expect(screen.getByText(/Modo Padres/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /Día a Día/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Ficha Diaria:/i)).toBeInTheDocument();
+    });
+
+    // 1) Crear una Tarea Rápida Única y verificar insignia "⚡ Solo hoy (Efímera)"
+    fireEvent.click(screen.getByRole('button', { name: /Tarea Rápida Única/i }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText(/Llevar la basura/i)).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Llevar la basura/i), { target: { value: 'Sacar la basura' } });
+    fireEvent.click(screen.getByRole('button', { name: /Asignar a Hoy/i }));
+
+    await waitFor(() => {
+      const quickCard = screen.getByText('Sacar la basura').closest('div[class*="border-2"]');
+      expect(within(quickCard).getByText(/Solo hoy \(Efímera\)/i)).toBeInTheDocument();
+    });
+
+    // 2) Reordenar arrastrando desde el asa de 6 puntos (GripVertical)
+    const mateoTasksBefore = appContextValue.data.todayAssignments
+      .filter(a => a.childId === 'child-mateo')
+      .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+    const lastTask = mateoTasksBefore[mateoTasksBefore.length - 1];
+    const firstTask = mateoTasksBefore[0];
+
+    const dragHandle = screen.getByTestId(`drag-handle-${lastTask.id}`);
+    const firstCard = screen.getByText(firstTask.title).closest('div[class*="border-2"]');
+
+    fireEvent.dragStart(dragHandle);
+    fireEvent.dragOver(firstCard);
+    fireEvent.drop(firstCard);
+
+    await waitFor(() => {
+      const mateoTasksAfter = appContextValue.data.todayAssignments
+        .filter(a => a.childId === 'child-mateo')
+        .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+      expect(mateoTasksAfter[0].id).toBe(lastTask.id);
+    });
+  });
+
+  it('Escenario 15: Tarea marcada como incompleta muestra insignia clara sin botón de re-marcar y niño confirma acciones [REQ-TASK-004] [REQ-CAL-004]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      todayAssignments: [
+        {
+          id: 'asg-inc-1',
+          childId: 'child-mateo',
+          title: 'Ordenar escritorio',
+          points: 15,
+          approvalMode: 'kid_request',
+          iconSvg: '📚',
+          orderIndex: 1,
+          status: 'incomplete_revoked',
+          resolutionType: 'repair_task',
+          revocationReason: 'Quedaron cuadernos en el suelo'
+        }
+      ]
+    }));
+
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    fireEvent.click(screen.getByText('Mateo'));
+    await waitFor(() => {
+      expect(screen.getByText('Ordenar escritorio')).toBeInTheDocument();
+      expect(screen.getByText('Ver reparación')).toBeInTheDocument();
+      expect(screen.getByText(/Quedaron cuadernos en el suelo/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /¡Ya la hice! 🚀/i })).not.toBeInTheDocument();
     });
   });
 });

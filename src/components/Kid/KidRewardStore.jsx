@@ -3,6 +3,8 @@ import { useApp } from '../../context/AppContext';
 import { Gift, Lock, Star, Clock, Ticket, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { ConfirmActionModal } from '../Common/ConfirmActionModal';
+import { formatDateDisplay } from '../../utils/dateFormat';
 
 export const KidRewardStore = () => {
   const {
@@ -16,6 +18,7 @@ export const KidRewardStore = () => {
   } = useApp();
 
   const [storeFeedback, setStoreFeedback] = useState('');
+  const [confirmReward, setConfirmReward] = useState(null);
 
   const myRewards = data.rewards.filter(r =>
     r.availableFor === 'all' || r.availableFor === activeChild.id
@@ -137,7 +140,7 @@ export const KidRewardStore = () => {
                   <div>
                     <p className="font-bold text-xs text-[#1E3A5F]">{c.rewardTitle}</p>
                     <p className="text-[10px] text-slate-500">
-                      Ganado el {c.issuedDate}
+                      Ganado el {formatDateDisplay(c.issuedDate)}
                       {c.lockedUntil ? ` • Disponible al terminar bloqueo` : ' • Listo para disfrutar'}
                     </p>
                   </div>
@@ -259,7 +262,7 @@ export const KidRewardStore = () => {
                     variant={canRedeem ? 'gold' : 'gray'}
                     size="sm"
                     disabled={!canRedeem}
-                    onClick={() => handleRequestRedemption(reward.id)}
+                    onClick={() => canRedeem && setConfirmReward(reward)}
                     className="w-full text-xs font-bold"
                   >
                     {hasPendingMandatory
@@ -276,6 +279,25 @@ export const KidRewardStore = () => {
           );
         })}
       </div>
+
+      {/* Confirmación amigable antes de apartar puntos para pedir un cupón */}
+      <ConfirmActionModal
+        isOpen={Boolean(confirmReward)}
+        onClose={() => setConfirmReward(null)}
+        title="🎁 ¿Pedir este cupón?"
+        description={
+          confirmReward
+            ? `Se apartarán ${confirmReward.pointsCost} estrellas para pedir "${confirmReward.title}". Tus papás lo revisarán para darte el cupón.`
+            : ''
+        }
+        confirmLabel="Sí, pedir cupón"
+        confirmVariant="gold"
+        cancelLabel="Cancelar"
+        onConfirm={() => {
+          if (confirmReward) handleRequestRedemption(confirmReward.id);
+          setConfirmReward(null);
+        }}
+      />
 
     </div>
   );

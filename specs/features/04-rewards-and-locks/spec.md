@@ -29,11 +29,11 @@
 ### [REQ-REW-005] Despliegue de Candado en la Tienda Infantil
 - **MIENTRAS** un premio permanezca bloqueado (`isLocked === true`), la Tienda de Premios del Niño (`KidRewardStore`) deberá mostrar la tarjeta con filtro atenuado, insignia de candado `"🔒 Bloqueado por tus papás"`, cuenta regresiva legible (ej. `"Disponible en: 2 días"` / tiempo restante o `"Bloqueado indefinidamente"`) y botón de canje deshabilitado.
 
-### [REQ-REW-006] Solicitud de Canje con Apartado de Puntos y Prerequisitos
-- **CUANDO** un niño pulse `"¡Canjear Ahora! 🎁"` en un premio desbloqueado, sin tareas obligatorias pendientes, cumpliendo las tareas requeridas (si es Premio Especial) y con saldo libre suficiente (`availablePoints >= pointsCost`), el sistema deberá registrar la solicitud en `pendingRedemptions`, **apartar inmediatamente** dichos puntos para evitar doble gasto y protegerlos del auto-canje al cierre, y notificar al Centro de Aprobaciones.
+### [REQ-REW-006] Solicitud de Canje con Confirmación Infantil, Apartado de Puntos y Prerequisitos
+- **CUANDO** un niño pulse `"¡Canjear Ahora! 🎁"` en un premio desbloqueado, sin tareas obligatorias pendientes, cumpliendo las tareas requeridas (si es Premio Especial) y con saldo libre suficiente (`availablePoints >= pointsCost`), el sistema deberá pedir confirmación en `ConfirmActionModal` (`"Sí, pedir cupón"` / `"Cancelar"`) y, al confirmar, registrar la solicitud en `pendingRedemptions`, **apartar inmediatamente** dichos puntos para evitar doble gasto y protegerlos del auto-canje al cierre, y notificar al Centro de Aprobaciones.
 
-### [REQ-REW-007] Autorización de Canje, Emisión de Cupón y Rechazo Post-Cierre
-- **CUANDO** un padre autorice el canje en el Centro de Aprobaciones, el sistema deberá descontar los puntos (si no estaban ya descontados al cierre del ciclo previo) mediante `reward_redemption` y **emitir un Cupón `active`** en la cartera de cupones del niño (`coupons`).
+### [REQ-REW-007] Autorización de Canje por Cupón y Rechazo Post-Cierre
+- **CUANDO** un padre autorice una solicitud en `"Solicitudes de Canje por Cupones"` en el Centro de Aprobaciones pulsando `"Autorizar Cupón 🎟️"`, el sistema deberá descontar los puntos (si no estaban ya descontados al cierre del ciclo previo) mediante `reward_redemption` y **emitir un Cupón `active`** en la cartera de cupones del niño (`coupons`).
 - **CUANDO** un padre rechace un canje pendiente cuya solicitud pertenezca a un ciclo ya cerrado bajo `daily_reset` o `weekly_reset`, el sistema deberá convertir automáticamente esos puntos apartados en un Cupón del premio proporcional predefinido.
 
 ### [REQ-REW-008] Desbloqueo Manual Anticipado

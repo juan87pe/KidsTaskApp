@@ -7,8 +7,8 @@
 
 ## 1. Requerimientos Funcionales en Sintaxis EARS
 
-### [REQ-CAL-001] Navegación de Calendario y Mapa de Calor
-- **Universal:** El sistema deberá proveer un calendario interactivo con acceso directo `📍 Ir a Hoy` que clasifique cada día según su estado de cumplimiento o programación:
+### [REQ-CAL-001] Navegación Compacta por Fecha y Mapa de Calor Mensual Desplegable
+- **Universal:** El sistema deberá abrir `Calendario` en la fecha actual (`hoy`) por defecto (salvo cuando se navegue a una fecha específica desde `Inicio 360°`), presentando una barra compacta con selector de fecha (`<input type="date">`, flechas día anterior/siguiente y botón `Hoy`) alineada con el selector de niños, y un botón **`Ver mes`** (colapsado por defecto) que despliegue el mapa de calor tetracolor mensual:
   - 🟢 **Verde:** 100% de tareas completadas y aprobadas.
   - 🟡 **Amarillo:** Cumplimiento parcial (al menos una tarea completada, con pendientes).
   - 🔴 **Rojo:** Sanciones aplicadas o tareas omitidas/no realizadas.
@@ -24,13 +24,13 @@
   2. Emitir una transacción contable `retroactive_adjustment` por `+points` acreditando el saldo activo de hoy (`currentPoints`) —incluso si el ciclo de esa fecha ya cerró bajo `daily_reset` o `weekly_reset`— y sumando a `totalPointsEarned` con recálculo de `level`.
   3. Recalcular `calendarHistory[date].netPoints` y el color del mapa de calor de esa fecha.
 
-### [REQ-CAL-004] Revocación Unificada de Tarea Mal Realizada o Incompleta (4 Opciones + Cero Saldo Negativo)
-- **CUANDO** un padre reporte como mal realizada o incompleta una tarea previamente aprobada (del día actual o de una fecha pasada, bajo cualquier política de corte), el sistema deberá ofrecer 4 opciones exclusivas:
+### [REQ-CAL-004] Modificación de Tarea Aprobada: Aprobada por Error o Mal Realizada/Incompleta (4 Opciones)
+- **CUANDO** un padre modifique una tarea previamente aprobada (del día actual o de una fecha pasada, bajo cualquier política de corte), el sistema deberá ofrecer primero la opción rápida **`"Fue aprobada por error"`** (que la devuelve a `pending` hoy o `missed` en fechas pasadas sin marcarla como mal realizada/incompleta, revirtiendo puntos y `taskCountDelta: -1` en el ledger con advertencia si el saldo actual es menor para mantener piso `0`), y además las 4 opciones de **Tarea Mal Realizada o Incompleta**:
   1. **Tarea de Reparación (`0 pts`, obligatoria):** el padre elige si asignar la misma tarea u otra diferente; bloquea canjes manuales hasta su aprobación.
   2. **Eliminar un Cupón aún no utilizado:** permite seleccionar y anular un cupón `active` del niño.
   3. **Descontar puntos del ciclo actual:** solo si `availablePoints >= task.points`; si el descuento produjera saldo negativo, el sistema deberá impedirlo y mostrar una advertencia clara al padre.
   4. **Solo registro histórico (sin penalización):** actualiza únicamente el registro sin tocar puntos ni cupones.
-- **Universal:** En los 4 casos deberá quedar registrado permanentemente en el historial que la tarea estuvo mal realizada/incompleta (`status = 'incomplete_revoked'`), junto con la resolución elegida, fecha/hora y tutor responsable.
+- **Universal:** En las 4 opciones de tarea mal realizada/incompleta deberá quedar registrado permanentemente en el historial `status = 'incomplete_revoked'`, junto con la resolución elegida, fecha/hora y tutor responsable. En `"Fue aprobada por error"` no se asigna `incomplete_revoked`.
 
 ### [REQ-CAL-005] Anulación y Reembolso Idempotente de Canjes Pasados
 - **CUANDO** un padre pulse `"Anular y Reembolsar Canje"` sobre un premio canjeado en una fecha pasada o actual (disponible únicamente si `isRefunded === false` y el modo de edición de auditoría está habilitado), el sistema deberá:
@@ -62,12 +62,14 @@
 - **CUANDO** el sistema ejecute el cierre/cambio de jornada (`executeDailyReset`) hacia `nextTodayStr`, deberá materializar en `todayAssignments` todas las tareas de `scheduledTasks` cuya fecha coincida con `nextTodayStr` y retirarlas de `scheduledTasks` para evitar duplicados.
 - **SI** se invoca `scheduleTaskForDate` con una fecha pasada (`< hoy`), **ENTONCES** el sistema deberá rechazar la operación con un mensaje de error.
 
-### [REQ-CAL-010] Historial de Sucesos Unificado por Niño
-- **Universal:** La vista `Calendario` del Modo Padres deberá incluir un selector superior **`📅 Calendario` | `📜 Historial de Sucesos`** que permita consultar una línea de tiempo cronológica unificada para el hijo seleccionado combinando **Tareas** (históricas y del día actual), **Bonos**, **Sanciones**, **Canjes/Reembolsos** y **Cupones** (emitidos, utilizados y eliminados), con filtros por categoría.
+### [REQ-CAL-010] Historial de Sucesos por Fecha Seleccionada
+- **Universal:** La vista `Calendario` del Modo Padres deberá incluir un selector **`<Fecha seleccionada / Hoy>` | `📜 Historial de Sucesos`** que permita consultar una línea de tiempo cronológica filtrada **exclusivamente a la fecha seleccionada** (en hora local) para el hijo activo, combinando **Tareas**, **Bonos**, **Sanciones**, **Canjes/Reembolsos** y **Cupones** (emitidos, utilizados y eliminados), con filtros por categoría.
 - **Universal:** Las acciones destructivas o sensibles en el calendario (anular/reembolsar canje, anular bono, anular sanción y quitar tarea programada) deberán solicitar confirmación explícita en `ConfirmActionModal` antes de ejecutarse.
 
-### [REQ-CAL-011] Fecha Actual y Resumen Compacto de Tareas Faltantes en Inicio 360°
+### [REQ-CAL-011] Fecha Actual, Cupones Activos, Ajustes en Encabezado y Tareas Faltantes en Inicio 360°
+- **Universal:** El encabezado azul persistente del Modo Padres (`App.jsx`) deberá contener el botón de **Ajustes del Hogar** (`Settings`) resaltado cuando `Ajustes` esté activo (retirándolo del cuerpo de `Inicio 360°`).
 - **Universal:** El encabezado de `Inicio 360°` (`ParentDashboard`) deberá mostrar la fecha local del día actual alineada con `getTodayStr()`.
+- **DONDE** existan cupones activos (`status === 'active'`), `Inicio 360°` deberá mostrar una sección **Cupones Activos** debajo de **Restricciones de Premios Activas** (mostrando hasta 5 cupones con aviso `"y N más..."` y botón **`Gestionar`** que navegue a `Premios`).
 - **Universal:** La tarjeta `"Auditoría & Calendario Histórico"` de `Inicio 360°` deberá reemplazar el texto extenso por una lista compacta únicamente de tareas faltantes de días anteriores (`unreviewed` y `missed`), mostrando fecha, hijo, título y etiqueta corta (`Sin revisar` / `No realizada`).
 - **CUANDO** un padre pulse cualquier tarea faltante en dicha lista, el sistema deberá navegar a `Calendario` sincronizando automáticamente el **hijo**, **mes** y **día exacto** (`selectedCalendarDate`), manteniendo siempre disponible el enlace compacto `"Ver calendario completo →"` incluso cuando no existan tareas faltantes.
 

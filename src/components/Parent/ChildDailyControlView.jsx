@@ -13,14 +13,17 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
     setActiveChildControlId,
     setActiveParentTab,
     toggleTaskDirectly,
+    revertDirectApproval,
     moveTaskOrder,
     reorderTasks,
     editDailyTask,
-    removeTaskFromDay
+    removeTaskFromDay,
+    showToast
   } = useApp();
 
   const [expandedNotes, setExpandedNotes] = useState({});
   const [draggedTaskId, setDraggedTaskId] = useState(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState(null);
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [editTitle, setEditTitle] = useState('');
   const [editPoints, setEditPoints] = useState('');
@@ -36,10 +39,11 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
     setEditMandatory(Boolean(task.isMandatory));
   };
 
-  const handleSaveEdit = (taskId) => {
-    if (!editTitle.trim()) return;
-    editDailyTask(taskId, {
-      title: editTitle.trim(),
+  const handleSaveEdit = (task) => {
+    const isLinkedToMaster = Boolean(task.masterTaskId);
+    if (!isLinkedToMaster && !editTitle.trim()) return;
+    editDailyTask(task.id, {
+      ...(isLinkedToMaster ? {} : { title: editTitle.trim() }),
       points: Number(editPoints) || 0,
       note: editNote,
       isMandatory: editMandatory
@@ -47,17 +51,51 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
     setEditingTaskId(null);
   };
 
-  const handleDropOnTask = (targetTaskId) => {
-    if (!draggedTaskId || draggedTaskId === targetTaskId) return;
+  const handleDragStartTask = (e, taskId) => {
+    setDraggedTaskId(taskId);
+    if (e?.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try {
+        e.dataTransfer.setData('text/plain', taskId);
+      } catch {
+        // ignore in synthetic test environments without full DataTransfer
+      }
+    }
+  };
+
+  const handleDragEndTask = () => {
+    setDraggedTaskId(null);
+    setDragOverTaskId(null);
+  };
+
+  const handleDropOnTask = (e, targetTaskId) => {
+    if (e?.preventDefault) e.preventDefault();
+    const sourceId = draggedTaskId || (() => {
+      try {
+        return e?.dataTransfer?.getData('text/plain') || null;
+      } catch {
+        return null;
+      }
+    })();
+    if (!sourceId || sourceId === targetTaskId) {
+      setDraggedTaskId(null);
+      setDragOverTaskId(null);
+      return;
+    }
     const ids = tasks.map(t => t.id);
-    const fromIdx = ids.indexOf(draggedTaskId);
+    const fromIdx = ids.indexOf(sourceId);
     const toIdx = ids.indexOf(targetTaskId);
-    if (fromIdx < 0 || toIdx < 0) return;
+    if (fromIdx < 0 || toIdx < 0) {
+      setDraggedTaskId(null);
+      setDragOverTaskId(null);
+      return;
+    }
     const nextIds = [...ids];
     const [moved] = nextIds.splice(fromIdx, 1);
     nextIds.splice(toIdx, 0, moved);
     reorderTasks(activeChildControlId, nextIds);
     setDraggedTaskId(null);
+    setDragOverTaskId(null);
   };
 
   const toggleNote = (id) => {
@@ -187,11 +225,22 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
               <GlassCard
                 key={task.id}
                 draggable
-                onDragStart={() => setDraggedTaskId(task.id)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => handleDropOnTask(task.id)}
+                onDragStart={(e) => handleDragStartTask(e, task.id)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (dragOverTaskId !== task.id) setDragOverTaskId(task.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverTaskId === task.id) setDragOverTaskId(null);
+                }}
+                onDrop={(e) => handleDropOnTask(e, task.id)}
+                onDragEnd={handleDragEndTask}
                 className={`border-2 transition ${
-                  draggedTaskId === task.id ? 'opacity-60 border-sky-400' : ''
+                  draggedTaskId === task.id
+                    ? 'opacity-60 border-sky-400'
+                    : dragOverTaskId === task.id
+                    ? 'border-sky-500 ring-2 ring-sky-200'
+                    : ''
                 } ${
                   isApproved
                     ? 'bg-emerald-50/50 border-emerald-300'
@@ -204,8 +253,19 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                   
                   {/* Order Index & Icon & Details */}
                   <div className="flex items-center gap-3">
-                    <span className="cursor-grab text-slate-300 hover:text-slate-500" title="Arrastrar para reordenar">
-                      <GripVertical size={16} />
+                    <span
+                      draggable
+                      data-testid={`drag-handle-${task.id}`}
+                      aria-label={`Arrastrar ${task.title}`}
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        handleDragStartTask(e, task.id);
+                      }}
+                      onDragEnd={handleDragEndTask}
+                      className="cursor-grab active:cursor-grabbing p-1 -ml-1 rounded text-slate-400 hover:text-[#1E3A5F] hover:bg-slate-100 select-none"
+                      title="Arrastrar para reordenar"
+                    >
+                      <GripVertical size={18} />
                     </span>
                     
                     {/* Up/Down Reorder Buttons */}
@@ -246,13 +306,25 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                     <div>
                       {editingTaskId === task.id ? (
                         <div className="space-y-1.5 bg-slate-50 p-2 rounded-xl border border-slate-200">
-                          <input
-                            type="text"
-                            aria-label="Editar título"
-                            value={editTitle}
-                            onChange={(e) => setEditTitle(e.target.value)}
-                            className="w-full px-2 py-1 text-xs font-bold border border-slate-300 rounded-lg"
-                          />
+                          <div>
+                            <input
+                              type="text"
+                              aria-label="Editar título"
+                              disabled={Boolean(task.masterTaskId)}
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              className={`w-full px-2 py-1 text-xs font-bold border rounded-lg ${
+                                task.masterTaskId
+                                  ? 'bg-slate-200/80 border-slate-300 text-slate-500 cursor-not-allowed'
+                                  : 'bg-white border-slate-300 text-[#1E3A5F]'
+                              }`}
+                            />
+                            {task.masterTaskId && (
+                              <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                                🔒 Título vinculado a la Biblioteca (edítalo allí si deseas renombrarla).
+                              </p>
+                            )}
+                          </div>
                           <div className="flex items-center gap-1.5">
                             <input
                               type="number"
@@ -271,7 +343,7 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                             />
                             <button
                               type="button"
-                              onClick={() => handleSaveEdit(task.id)}
+                              onClick={() => handleSaveEdit(task)}
                               aria-label="Guardar edición"
                               className="p-1.5 rounded-lg bg-emerald-500 text-white hover:bg-emerald-600"
                             >
@@ -314,6 +386,11 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                                 📌 Obligatoria
                               </span>
                             ) : null}
+                            {(task.isEphemeral || (!task.masterTaskId && !task.isRepairTask)) && (
+                              <span className="text-[10px] font-extrabold text-violet-800 bg-violet-100 border border-violet-200 px-2 py-0.5 rounded-full">
+                                ⚡ Solo hoy (Efímera)
+                              </span>
+                            )}
                             {task.status === 'incomplete_revoked' && (
                               <span className="text-[10px] font-extrabold text-rose-800 bg-rose-100 px-2 py-0.5 rounded-full">
                                 ⚠️ Mal realizada / Incompleta
@@ -343,13 +420,22 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                       <button
                         onClick={() => setRevokeModalTask(task)}
                         className="px-3 py-1.5 rounded-squircle-sm text-xs font-bold border-2 bg-emerald-500 text-white border-emerald-600 shadow-sm hover:bg-amber-600 hover:border-amber-700 transition"
-                        title="Reportar como mal realizada o incompleta"
+                        title="Modificar o deshacer aprobación"
                       >
                         Aprobada ✔️
                       </button>
                     ) : (
                       <button
-                        onClick={() => toggleTaskDirectly(task.id)}
+                        onClick={() => {
+                          const res = toggleTaskDirectly(task.id);
+                          if (res?.ok && res.newStatus === 'approved') {
+                            showToast?.({
+                              message: `Tarea "${res.taskTitle}" aprobada (+${res.points} pts).`,
+                              variant: 'success',
+                              onUndo: () => revertDirectApproval(task.id, res.previousStatus, res.previousCompletedAt, res.txId)
+                            });
+                          }
+                        }}
                         className={`px-3 py-1.5 rounded-squircle-sm text-xs font-bold border-2 transition ${
                           isRequested
                             ? 'bg-amber-400 text-amber-900 border-amber-500 shadow-sm animate-pulse'

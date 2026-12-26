@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { Calendar, Check, Clock, AlertTriangle, PauseCircle, Trash2, CalendarX2 } from 'lucide-react';
+import { formatDateDisplay } from '../../utils/dateFormat';
 
 export const UnassignOrPauseModal = ({
   isOpen,
@@ -12,8 +13,8 @@ export const UnassignOrPauseModal = ({
   onConfirm
 }) => {
   const scheduleType = assignment?.scheduleType || 'daily';
-  const scheduleDetails = assignment?.scheduleDetails || '';
-  const scheduleText = assignment?.scheduleText || 'Diaria continua';
+  const scheduleDetails = formatDateDisplay(assignment?.scheduleDetails || '');
+  const scheduleText = formatDateDisplay(assignment?.scheduleText || 'Diaria continua');
 
   // State
   const [selectedScope, setSelectedScope] = useState('today'); // 'today' | 'pause' | 'permanent'
@@ -33,12 +34,8 @@ export const UnassignOrPauseModal = ({
   // Calculate resume date
   const resumeDate = new Date();
   resumeDate.setDate(resumeDate.getDate() + Number(pauseDays));
-  const resumeDateStr = resumeDate.toISOString().split('T')[0];
-  const formattedResumeDate = resumeDate.toLocaleDateString('es-ES', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long'
-  });
+  const resumeDateStr = `${resumeDate.getFullYear()}-${String(resumeDate.getMonth() + 1).padStart(2, '0')}-${String(resumeDate.getDate()).padStart(2, '0')}`;
+  const formattedResumeDate = formatDateDisplay(resumeDateStr);
 
   const handleConfirm = () => {
     onConfirm({

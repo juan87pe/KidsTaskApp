@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Star, CheckCircle2, Clock, Shield, Sparkles, ChevronDown, ChevronUp, Lock } from 'lucide-react';
+import { Star, CheckCircle2, Clock, Shield, Sparkles, ChevronDown, ChevronUp, Lock, AlertTriangle } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { ConfirmActionModal } from '../Common/ConfirmActionModal';
 
 export const KidDashboard = () => {
   const {
@@ -15,6 +16,7 @@ export const KidDashboard = () => {
     logoutToProfileSelect
   } = useApp();
   const [expandedNotes, setExpandedNotes] = useState({});
+  const [confirmTask, setConfirmTask] = useState(null);
 
   const reservedPoints = getReservedPointsForChild(activeChild.id);
   const pendingMandatory = getPendingMandatoryTasks(activeChild.id);
@@ -155,6 +157,7 @@ export const KidDashboard = () => {
             const isApproved = task.status === 'approved';
             const isRequested = task.status === 'requested';
             const isPending = task.status === 'pending';
+            const isIncompleteRevoked = task.status === 'incomplete_revoked';
             const isExpanded = expandedNotes[task.id];
 
             return (
@@ -165,6 +168,8 @@ export const KidDashboard = () => {
                     ? 'bg-emerald-50/70 border-emerald-300 shadow-sm'
                     : isRequested
                     ? 'bg-amber-50/70 border-amber-300 shadow-sm'
+                    : isIncompleteRevoked
+                    ? 'bg-rose-50/70 border-rose-200 shadow-sm'
                     : 'bg-white border-slate-200 hover:border-sky-300'
                 }`}
               >
@@ -198,6 +203,11 @@ export const KidDashboard = () => {
                             📌 Obligatoria
                           </span>
                         ) : null}
+                        {(task.isEphemeral || (!task.masterTaskId && !task.isRepairTask)) && (
+                          <span className="text-[10px] font-extrabold text-violet-700 bg-violet-100 px-2 py-0.5 rounded-full border border-violet-200">
+                            ⚡ Solo hoy
+                          </span>
+                        )}
                         {task.note && (
                           <button
                             onClick={() => toggleNote(task.id)}
@@ -231,7 +241,7 @@ export const KidDashboard = () => {
                       <ChunkyButton
                         variant="sky"
                         size="sm"
-                        onClick={() => markTaskAsRequestedByKid(task.id)}
+                        onClick={() => setConfirmTask(task)}
                         className="font-bold text-xs"
                       >
                         ¡Ya la hice! 🚀
@@ -243,8 +253,25 @@ export const KidDashboard = () => {
                         Marca Papá 👨
                       </span>
                     )}
+
+                    {isIncompleteRevoked && (
+                      <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-squircle-sm bg-rose-100 border border-rose-300 text-rose-800 text-[11px] font-extrabold">
+                        <AlertTriangle size={14} className="shrink-0" />
+                        <span>
+                          {task.resolutionType === 'repair_task' ? 'Ver reparación' : 'Incompleta'}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
+
+                {/* Motivo cuando los papás la marcaron incompleta/mal realizada */}
+                {isIncompleteRevoked && task.revocationReason && (
+                  <div className="mt-2.5 p-2 rounded-squircle-sm bg-rose-100/70 border border-rose-200 text-[11px] text-rose-900 font-semibold">
+                    📝 Papás: {task.revocationReason}
+                    {task.resolutionType === 'repair_task' && ' — Completa la tarea de reparación 🛠️.'}
+                  </div>
+                )}
 
                 {/* Optional Expandable Note / Instruction */}
                 {task.note && isExpanded && (
@@ -258,6 +285,25 @@ export const KidDashboard = () => {
           })
         )}
       </div>
+
+      {/* Confirmación amigable para el niño antes de enviar tarea */}
+      <ConfirmActionModal
+        isOpen={Boolean(confirmTask)}
+        onClose={() => setConfirmTask(null)}
+        title="🚀 ¿Terminaste esta tarea?"
+        description={
+          confirmTask
+            ? `¿Seguro que ya terminaste "${confirmTask.title}"? Se enviará a tus papás para que la revisen.`
+            : ''
+        }
+        confirmLabel="Sí, ¡ya la hice!"
+        confirmVariant="sky"
+        cancelLabel="Todavía no"
+        onConfirm={() => {
+          if (confirmTask) markTaskAsRequestedByKid(confirmTask.id);
+          setConfirmTask(null);
+        }}
+      />
 
     </div>
   );

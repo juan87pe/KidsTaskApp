@@ -1,6 +1,6 @@
 # Contrato de Estados y API de Contexto (`AppContext`)
 
-> **Versión:** 2.4.0  
+> **Versión:** 2.5.0  
 > **Área:** Contratos de Interfaz, Transiciones de Estado y Métodos de `AppContext`  
 
 ---
@@ -29,10 +29,10 @@ stateDiagram-v2
 ```
 
 ### Reglas de Transición y Guardas de Rol:
-1. `pending -> requested`: Invocable por el rol `child` mediante `markTaskAsRequestedByKid(taskId)`.
-2. `requested -> approved` / `pending -> approved`: Requiere `activeRole === 'parent'` (`approveTask(assignmentId)`). Obtiene el tutor activo internamente (`activeTutor?.name || 'Papás'`) y emite transacción `task_reward`.
+1. `pending -> requested`: Invocable por el rol `child` mediante `markTaskAsRequestedByKid(taskId)` (previa confirmación en `ConfirmActionModal`).
+2. `requested -> approved` / `pending -> approved`: Requiere `activeRole === 'parent'` (`approveTask(assignmentId)` o `toggleTaskDirectly(assignmentId)`). Obtiene el tutor activo internamente (`activeTutor?.name || 'Papás'`), emite transacción `task_reward` y en `Día a Día` ofrece toast `Deshacer` de 6 s vía `revertDirectApproval(...)`.
 3. `requested -> pending`: Requiere `activeRole === 'parent'` (`rejectTask(assignmentId)`). Devuelve la tarea a `'pending'` sin alterar el balance ni usar estado intermedio `'rejected'`.
-4. `approved -> incomplete_revoked` (hoy o en historial): Requiere `activeRole === 'parent'` (`revokeApprovedTask(options)`). El padre elige una de 4 resoluciones (`repair_task`, `revoke_coupon`, `deduct_points` con guarda `availablePoints >= points`, `no_penalty`) dejando siempre registro de tarea mal realizada/incompleta.
+4. `approved -> pending | missed | incomplete_revoked` (hoy o en historial): Requiere `activeRole === 'parent'` (`revokeApprovedTask(options)`). Si `resolution === 'approved_by_error'`, devuelve a `'pending'` (hoy) o `'missed'` (historial) sin marcarla como mal realizada/incompleta (emitiendo `retroactive_adjustment` con `taskCountDelta: -1` y piso `0`). En las 4 resoluciones de tarea mal realizada/incompleta (`repair_task`, `revoke_coupon`, `deduct_points` con guarda `availablePoints >= points`, `no_penalty`), registra `status: 'incomplete_revoked'`.
 5. `unreviewed | missed | uncompleted | pending -> approved`: Requiere `activeRole === 'parent'` (`approveUnreviewedPastTask` o `modifyPastTaskValidation`).
 6. `unreviewed -> missed`: Requiere `activeRole === 'parent'` (`rejectUnreviewedPastTask`).
 
@@ -65,8 +65,8 @@ stateDiagram-v2
 - Los cupones son **100% inmunes** a `daily_reset` y `weekly_reset`.
 
 ### Estrategia Híbrida de Confirmación y Deshacer:
-- `ConfirmActionModal`: confirmación explícita para acciones destructivas/sensibles (eliminar premio/tarea/rutina/hijo, eliminar cupón, rechazar canje, reembolsar canje, anular bono/sanción, quitar tarea programada, habilitar edición de auditoría en días pasados).
-- `showToast({ message, variant, onUndo })` / `dismissToast()` (`ActionToast`, auto-cierre 6 s): retroalimentación rápida con `Deshacer` para acciones frecuentes reversibles (`approveTask`, `approveAllPendingTasks`, `rejectTask` vía `restoreTaskToRequested`, `markCouponAsUsed` vía `unmarkCouponAsUsed`, `grantCouponToChild` vía `revokeCoupon`, `refundPastRedemption` vía `undoRefundPastRedemption` y `revertPastBonusOrPenalty` vía `undoRevertPastBonusOrPenalty`).
+- `ConfirmActionModal`: confirmación explícita para acciones destructivas/sensibles (eliminar premio/tarea/rutina/hijo, eliminar cupón, rechazar canje, reembolsar canje, anular bono/sanción, quitar tarea programada, habilitar edición de auditoría en días pasados) y para acciones infantiles (`¡Ya la hice! 🚀` y `¡Canjear Ahora! 🎁`).
+- `showToast({ message, variant, onUndo })` / `dismissToast()` (`ActionToast`, auto-cierre 6 s): retroalimentación rápida con `Deshacer` para acciones frecuentes reversibles (`approveTask`, `approveAllPendingTasks`, `toggleTaskDirectly` vía `revertDirectApproval`, `rejectTask` vía `restoreTaskToRequested`, `markCouponAsUsed` vía `unmarkCouponAsUsed`, `grantCouponToChild` vía `revokeCoupon`, `refundPastRedemption` vía `undoRefundPastRedemption` y `revertPastBonusOrPenalty` vía `undoRevertPastBonusOrPenalty`).
 
 ### Edición de Premios (`saveReward`):
 - `saveReward(rewardData)`: Solo padre (`{ ok, error? }`). Actualiza en sitio cuando recibe `id` preservando campos de bloqueo (`isLocked`, `lockUntil`, `lockDuration`, `lockReason`).
@@ -84,7 +84,9 @@ stateDiagram-v2
 
 ## 4. Protocolo de Detección de Duplicados
 
-Al inyectar rutinas (`injectRoutine(childId, routineId, allowDuplicates)`) o asignar tareas maestras (`assignMasterTaskToChild(childId, masterTaskId, customSchedule = 'today', scheduleDetails = '', allowDuplicate = true)`):
+Al inyectar rutinas (`injectRoutine(childId, routineId, allowDuplicates = false, customSchedule = 'today', scheduleDetails = '')`) o asignar tareas maestras (`assignMasterTaskToChild(childId, masterTaskId, customSchedule = 'today', scheduleDetails = '', allowDuplicate = true)`):
+- En tareas rápidas únicas sin `masterTaskId` ni `isRepairTask`, `addQuickTaskToChildDay` asigna `isEphemeral: true` para distinguirlas visualmente (`⚡ Solo hoy`).
+- Toda fecha visible en la UI se formatea en **`DD-MM-AAAA`** mediante `src/utils/dateFormat.js` (`formatDateDisplay`), manteniendo `YYYY-MM-DD` internamente.
 1. Se evalúa: `existingTasks = todayAssignments.filter(t => t.childId === childId && t.date === targetDate && t.title.toLowerCase().trim() === candidate.title.toLowerCase().trim())`.
 2. Si `existingTasks.length > 0`, la UI abre `DuplicateDetectionModal`:
    - `'omit'`: Se omite la duplicación en `todayAssignments` conservando la regla en `masterTasks`.

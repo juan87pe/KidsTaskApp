@@ -96,6 +96,14 @@ Y el padre puede elegir: (1) Tarea de reparación de 0 pts obligatoria (la misma
 Y en todos los casos la tarea queda marcada permanentemente en historial como "incomplete_revoked" con resolución y tutor responsable.
 ```
 
+### Escenario: Opción "Fue aprobada por error" en días pasados del Calendario [REQ-CAL-004]
+```gherkin
+Dado que el padre habilita "Habilitar Edición de Auditoría" en una fecha pasada con una tarea aprobada
+Cuando pulsa "Modificar Validación / Desmarcar" y elige "Fue aprobada por error"
+Entonces la tarea vuelve a estado "missed" sin mostrarse como "Mal realizada / Incompleta"
+Y se registra un asiento compensatorio en el ledger con piso mínimo 0.
+```
+
 ### Escenario: Botón Ir a Hoy y preprogramación de tareas en fechas futuras desde el calendario [REQ-CAL-001] [REQ-CAL-009]
 ```gherkin
 Dado que el padre se encuentra en "ParentCalendarAudit"
@@ -131,6 +139,16 @@ Entonces el encabezado muestra la fecha local del día actual
 Y la sección "Auditoría & Calendario Histórico" muestra de forma compacta únicamente esas tareas faltantes con su fecha, hijo y etiqueta ("Sin revisar" o "No realizada")
 Cuando el padre pulsa una de esas tareas
 Entonces se abre "Calendario" en el mes, día e hijo exactos de dicha tarea.
+```
+
+### Escenario: Cupones Activos en Inicio 360°, Ajustes en encabezado azul e Historial filtrado solo por fecha [REQ-CAL-010] [REQ-CAL-011]
+```gherkin
+Dado que Mateo tiene 6 cupones activos (uno del 20-08-2026 y cinco de hoy)
+Cuando el padre ingresa a "Inicio 360°"
+Entonces el botón "Ajustes del Hogar" aparece únicamente en el encabezado azul alineado con el contenido
+Y debajo de "Restricciones de Premios Activas" aparece "Cupones Activos" mostrando 5 y el aviso "y 1 más..." con botón "Gestionar"
+Cuando abre "Calendario" → "Historial de Sucesos"
+Entonces se muestran únicamente los sucesos de la fecha seleccionada (hoy por defecto, en formato DD-MM-AAAA y hora local).
 ```
 
 ### Escenario: Candado de edición en auditoría de días pasados y toast Deshacer en reembolso / anulación [REQ-CAL-005] [REQ-CAL-006] [REQ-CAL-012]

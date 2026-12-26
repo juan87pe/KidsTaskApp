@@ -5,6 +5,7 @@ import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { UnassignOrPauseModal } from './UnassignOrPauseModal';
 import { ConfirmActionModal } from '../Common/ConfirmActionModal';
+import { formatDateDisplay } from '../../utils/dateFormat';
 
 export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutine, onEditRoutine, onAssignTaskToChild, onInjectRoutineToChild }) => {
   const { data, deleteMasterTask, deleteMasterRoutine, unassignChildFromTask } = useApp();
@@ -216,7 +217,7 @@ export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutin
                         {assignedList.map((ac, idx) => {
                           const childId = ac.childId || ac;
                           const child = data.children.find(c => c.id === childId);
-                          const scheduleLabel = ac.scheduleText || 'Diaria continua';
+                          const scheduleLabel = formatDateDisplay(ac.scheduleText || 'Diaria continua');
 
                           const isPaused = ac.isPaused || (ac.pausedUntil && new Date(ac.pausedUntil) >= new Date());
                           const now = new Date();
@@ -235,7 +236,7 @@ export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutin
                                   <span className="font-semibold text-slate-600">{scheduleLabel}</span>
                                   {isPaused && (
                                     <span className="ml-2 font-extrabold text-[10px] text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                                      ⏸️ Pausada hasta {ac.pausedUntil}
+                                      ⏸️ Pausada hasta {formatDateDisplay(ac.pausedUntil)}
                                     </span>
                                   )}
                                   {isSkippedToday && !isPaused && (
