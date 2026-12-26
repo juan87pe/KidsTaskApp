@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Calendar as CalendarIcon, CheckCircle2, XCircle, RefreshCw, RotateCcw, Plus, Trash2, BookOpen, Rocket, Clock, ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
@@ -19,6 +19,8 @@ export const ParentCalendarAudit = () => {
     data,
     activeChildControlId,
     setActiveChildControlId,
+    selectedCalendarDate,
+    setSelectedCalendarDate,
     setActiveParentTab,
     getTodayStr,
     shouldScheduleApplyOnDate,
@@ -36,7 +38,7 @@ export const ParentCalendarAudit = () => {
 
   const history = data.calendarHistory || {};
   const availableDates = Object.keys(history).sort().reverse();
-  const initialDate = availableDates[0] || todayStr;
+  const initialDate = selectedCalendarDate || availableDates[0] || todayStr;
 
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [viewYear, setViewYear] = useState(() => Number(initialDate.split('-')[0]) || 2026);
@@ -49,8 +51,22 @@ export const ParentCalendarAudit = () => {
   const [confirmAction, setConfirmAction] = useState(null);
   const detailRef = useRef(null);
 
+  useEffect(() => {
+    if (!selectedCalendarDate) return;
+    const [y, m] = selectedCalendarDate.split('-').map(Number);
+    if (y && m) {
+      setViewYear(y);
+      setViewMonth(m - 1);
+    }
+    setSelectedDate(selectedCalendarDate);
+    setViewMode('calendar');
+    setQuickPickerMode(null);
+    setScheduleFeedback('');
+  }, [selectedCalendarDate]);
+
   const handleSelectDate = (dateStr) => {
     setSelectedDate(dateStr);
+    if (setSelectedCalendarDate) setSelectedCalendarDate(dateStr);
     setQuickPickerMode(null);
     setScheduleFeedback('');
     if (detailRef.current && typeof detailRef.current.scrollIntoView === 'function') {

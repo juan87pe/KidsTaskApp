@@ -30,6 +30,7 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
   const [filterChild, setFilterChild] = useState('all');
   const [deleteError, setDeleteError] = useState('');
   const [grantModalReward, setGrantModalReward] = useState(null);
+  const [isCouponPickerOpen, setIsCouponPickerOpen] = useState(false);
   const [confirmDeleteReward, setConfirmDeleteReward] = useState(null);
   const [confirmRevokeCoupon, setConfirmRevokeCoupon] = useState(null);
 
@@ -161,24 +162,35 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
           </div>
         </div>
 
-        {onOpenQuickPoints && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onOpenQuickPoints(true)}
-              className="px-2.5 py-1.5 rounded-squircle-sm bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[11px] font-extrabold transition"
-            >
-              🌟 Dar Bono (puntos)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenQuickPoints(false)}
-              className="px-2.5 py-1.5 rounded-squircle-sm bg-rose-50 border border-rose-300 text-rose-800 hover:bg-rose-100 text-[11px] font-extrabold transition"
-            >
-              ⚠️ Sanción (puntos)
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setIsCouponPickerOpen(true)}
+            className="px-2.5 py-1.5 rounded-squircle-sm bg-purple-50 border border-purple-300 text-purple-800 hover:bg-purple-100 text-[11px] font-extrabold transition flex items-center gap-1"
+            aria-label="Dar Cupón (buscar premio)"
+          >
+            <Ticket size={13} /> Dar Cupón
+          </button>
+
+          {onOpenQuickPoints && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenQuickPoints(true)}
+                className="px-2.5 py-1.5 rounded-squircle-sm bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[11px] font-extrabold transition"
+              >
+                🌟 Dar Bono (puntos)
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenQuickPoints(false)}
+                className="px-2.5 py-1.5 rounded-squircle-sm bg-rose-50 border border-rose-300 text-rose-800 hover:bg-rose-100 text-[11px] font-extrabold transition"
+              >
+                ⚠️ Sanción (puntos)
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Rewards Grid */}
@@ -283,9 +295,18 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
 
                   <button
                     type="button"
-                    onClick={() => setGrantModalReward(reward)}
-                    className="px-2.5 py-1.5 rounded-squircle-sm text-xs font-bold border bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100 flex items-center gap-1 transition"
-                    title="Asignar este premio como cupón sin gastar puntos"
+                    disabled={isLocked}
+                    onClick={() => !isLocked && setGrantModalReward(reward)}
+                    className={`px-2.5 py-1.5 rounded-squircle-sm text-xs font-bold border flex items-center gap-1 transition ${
+                      isLocked
+                        ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                        : 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'
+                    }`}
+                    title={
+                      isLocked
+                        ? 'Premio bloqueado — desbloquéalo primero para otorgarlo como cupón'
+                        : 'Asignar este premio como cupón sin gastar puntos'
+                    }
                     aria-label={`Dar cupón ${reward.title}`}
                   >
                     <Ticket size={13} /> Dar Cupón
@@ -438,10 +459,13 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
         </div>
       </GlassCard>
 
-      {/* Modal para otorgar cupón desde la tarjeta de recompensa */}
+      {/* Modal para otorgar cupón desde la tarjeta de recompensa o desde el selector con búsqueda */}
       <GrantCouponModal
-        isOpen={Boolean(grantModalReward)}
-        onClose={() => setGrantModalReward(null)}
+        isOpen={Boolean(grantModalReward) || isCouponPickerOpen}
+        onClose={() => {
+          setGrantModalReward(null);
+          setIsCouponPickerOpen(false);
+        }}
         reward={grantModalReward}
         onGranted={(coupon, childId) => {
           const childName = data.children.find(c => c.id === childId)?.name || 'el niño';

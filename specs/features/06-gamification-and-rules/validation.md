@@ -86,6 +86,26 @@ Entonces el saldo de Mateo permanece en 150 puntos para el jueves
 Y los puntos únicamente se liquidan o reinician cuando el cierre corresponde al día domingo.
 ```
 
+### Escenario: Asignación de bono con cantidad personalizada libre [REQ-GAM-001]
+```gherkin
+Dado que el niño "Mateo" tiene 150 puntos ⭐
+Cuando el padre abre "QuickPointsModal" (desde Inicio 360° o Premios)
+Y escribe la cantidad personalizada "37" en el campo de puntos con motivo "Gran iniciativa"
+Y pulsa "Confirmar Bono"
+Entonces se emite una transacción de tipo "bonus" por +37 puntos
+Y el saldo de Mateo se actualiza inmediatamente a 187 puntos ⭐.
+```
+
+### Escenario: Aplicación de sanción con cantidad personalizada y advertencia de piso 0 [REQ-GAM-002]
+```gherkin
+Dado que el niño "Sofía" tiene 90 puntos ⭐
+Cuando el padre abre "QuickPointsModal" en modo "Aplicar Sanción"
+Y escribe la cantidad personalizada "120" en el campo de puntos
+Entonces el modal muestra una advertencia indicando que su saldo quedará en 0 puntos (sin saldo negativo)
+Cuando pulsa "Confirmar Sanción"
+Entonces se registra la transacción "penalty" por -120 puntos y el saldo proyectado de Sofía queda en 0 puntos ⭐.
+```
+
 ### Escenario: Archivado automático de tareas de la jornada en calendarHistory [REQ-GAM-008]
 ```gherkin
 Dado que Mateo completó y aprobó 2 tareas y dejó 1 pendiente hoy

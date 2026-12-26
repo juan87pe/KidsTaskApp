@@ -20,6 +20,7 @@ import { HouseholdSettings } from './components/Parent/HouseholdSettings';
 // Modals
 import { QuickPointsModal } from './components/Parent/QuickPointsModal';
 import { RewardLockModal } from './components/Parent/RewardLockModal';
+import { GrantCouponModal } from './components/Parent/GrantCouponModal';
 import { DuplicateDetectionModal } from './components/Parent/DuplicateDetectionModal';
 import { TaskMasterModal } from './components/Parent/TaskMasterModal';
 import { RoutineMasterModal } from './components/Parent/RoutineMasterModal';
@@ -60,7 +61,9 @@ export const App = () => {
     logoutToProfileSelect,
     injectRoutine,
     assignMasterTaskToChild,
-    addQuickTaskToChildDay
+    addQuickTaskToChildDay,
+    revokeCoupon,
+    showToast
   } = useApp();
 
   // Global Modals State
@@ -68,6 +71,7 @@ export const App = () => {
   const [quickPointsIsBonus, setQuickPointsIsBonus] = useState(true);
   const [isRewardLockOpen, setIsRewardLockOpen] = useState(false);
   const [lockTargetReward, setLockTargetReward] = useState(null);
+  const [isGrantCouponOpen, setIsGrantCouponOpen] = useState(false);
 
   const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
   const [duplicateContext, setDuplicateContext] = useState({ childId: null, routineId: null, duplicates: [] });
@@ -237,8 +241,11 @@ export const App = () => {
               setIsQuickPointsOpen(true);
             }}
             onOpenRewardLock={() => {
-              setLockTargetReward(data.rewards[0]);
+              setLockTargetReward(null);
               setIsRewardLockOpen(true);
+            }}
+            onOpenGrantCoupon={() => {
+              setIsGrantCouponOpen(true);
             }}
           />
         )}
@@ -409,8 +416,25 @@ export const App = () => {
 
       <RewardLockModal
         isOpen={isRewardLockOpen}
-        onClose={() => setIsRewardLockOpen(false)}
+        onClose={() => {
+          setIsRewardLockOpen(false);
+          setLockTargetReward(null);
+        }}
         targetReward={lockTargetReward}
+      />
+
+      <GrantCouponModal
+        isOpen={isGrantCouponOpen}
+        onClose={() => setIsGrantCouponOpen(false)}
+        reward={null}
+        onGranted={(coupon, childId) => {
+          const childName = data.children.find(c => c.id === childId)?.name || 'el niño';
+          showToast?.({
+            message: `Cupón "${coupon.rewardTitle}" entregado a ${childName}.`,
+            variant: 'success',
+            onUndo: () => revokeCoupon(coupon.id, 'Entrega deshecha por los padres', { refundPoints: false })
+          });
+        }}
       />
 
       <DuplicateDetectionModal

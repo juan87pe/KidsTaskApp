@@ -63,3 +63,8 @@
 ### [REQ-CAL-010] Historial de Sucesos Unificado por Niño
 - **Universal:** La vista `Calendario` del Modo Padres deberá incluir un selector superior **`📅 Calendario` | `📜 Historial de Sucesos`** que permita consultar una línea de tiempo cronológica unificada para el hijo seleccionado combinando **Tareas** (históricas y del día actual), **Bonos**, **Sanciones**, **Canjes/Reembolsos** y **Cupones** (emitidos, utilizados y eliminados), con filtros por categoría.
 - **Universal:** Las acciones destructivas o sensibles en el calendario (anular/reembolsar canje, anular bono, anular sanción y quitar tarea programada) deberán solicitar confirmación explícita en `ConfirmActionModal` antes de ejecutarse.
+
+### [REQ-CAL-011] Fecha Actual y Resumen Compacto de Tareas Faltantes en Inicio 360°
+- **Universal:** El encabezado de `Inicio 360°` (`ParentDashboard`) deberá mostrar la fecha local del día actual alineada con `getTodayStr()`.
+- **Universal:** La tarjeta `"Auditoría & Calendario Histórico"` de `Inicio 360°` deberá reemplazar el texto extenso por una lista compacta únicamente de tareas faltantes de días anteriores (`unreviewed` y `missed`), mostrando fecha, hijo, título y etiqueta corta (`Sin revisar` / `No realizada`).
+- **CUANDO** un padre pulse cualquier tarea faltante en dicha lista, el sistema deberá navegar a `Calendario` sincronizando automáticamente el **hijo**, **mes** y **día exacto** (`selectedCalendarDate`), manteniendo siempre disponible el enlace compacto `"Ver calendario completo →"` incluso cuando no existan tareas faltantes.

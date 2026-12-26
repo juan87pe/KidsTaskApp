@@ -8,16 +8,25 @@ export const QuickPointsModal = ({ isOpen, onClose, initialIsBonus = true }) => 
   const { data, applyQuickPoints } = useApp();
   const [selectedChildId, setSelectedChildId] = useState(data.children[0]?.id || 'child-mateo');
   const [isBonus, setIsBonus] = useState(initialIsBonus);
-  const [points, setPoints] = useState(10);
+  const [pointsInput, setPointsInput] = useState('10');
   const [reason, setReason] = useState('');
 
   useEffect(() => {
     setIsBonus(initialIsBonus);
-    setPoints(10);
+    setPointsInput('10');
     setReason('');
+    if (isOpen && data.children[0]?.id && !data.children.some(c => c.id === selectedChildId)) {
+      setSelectedChildId(data.children[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialIsBonus, isOpen]);
 
   if (!isOpen) return null;
+
+  const parsedPoints = Number(pointsInput);
+  const isValidPoints = Number.isInteger(parsedPoints) && parsedPoints >= 1;
+  const selectedChild = data.children.find(c => c.id === selectedChildId) || data.children[0];
+  const exceedsBalance = !isBonus && isValidPoints && selectedChild && parsedPoints > (selectedChild.currentPoints || 0);
 
   const quickPills = isBonus ? [5, 10, 15, 20, 50] : [5, 10, 15, 20];
   const commonReasons = isBonus
@@ -26,7 +35,8 @@ export const QuickPointsModal = ({ isOpen, onClose, initialIsBonus = true }) => 
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    applyQuickPoints(selectedChildId, points, reason || (isBonus ? 'Bono especial' : 'Sanción'), isBonus);
+    if (!isValidPoints) return;
+    applyQuickPoints(selectedChildId, parsedPoints, reason || (isBonus ? 'Bono especial' : 'Sanción'), isBonus);
     onClose();
   };
 
@@ -85,19 +95,19 @@ export const QuickPointsModal = ({ isOpen, onClose, initialIsBonus = true }) => 
           </div>
         </div>
 
-        {/* Points Quick Selector */}
+        {/* Points Quick Selector + Custom Input */}
         <div>
           <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1.5 uppercase">
             Cantidad de Puntos:
           </label>
-          <div className="flex gap-2 mb-2">
+          <div className="flex gap-2 mb-2.5">
             {quickPills.map(p => (
               <button
                 key={p}
                 type="button"
-                onClick={() => setPoints(p)}
+                onClick={() => setPointsInput(String(p))}
                 className={`flex-1 py-2 rounded-squircle-sm font-extrabold text-sm border-2 transition ${
-                  points === p
+                  isValidPoints && parsedPoints === p
                     ? isBonus
                       ? 'bg-amber-400 border-amber-500 text-amber-950 shadow-sm'
                       : 'bg-rose-500 border-rose-600 text-white shadow-sm'
@@ -108,6 +118,45 @@ export const QuickPointsModal = ({ isOpen, onClose, initialIsBonus = true }) => 
               </button>
             ))}
           </div>
+
+          <div className="flex items-center gap-2">
+            <label htmlFor="quick-points-custom" className="text-xs font-bold text-slate-600 whitespace-nowrap">
+              Cantidad personalizada:
+            </label>
+            <input
+              id="quick-points-custom"
+              type="number"
+              min="1"
+              step="1"
+              inputMode="numeric"
+              value={pointsInput}
+              onChange={(e) => setPointsInput(e.target.value)}
+              placeholder="Ej. 37"
+              className={`flex-1 p-2 rounded-squircle-sm bg-white border-2 text-sm font-extrabold text-[#1E3A5F] focus:outline-none ${
+                pointsInput !== '' && !isValidPoints
+                  ? 'border-rose-400 focus:border-rose-500'
+                  : isBonus
+                  ? 'border-emerald-200 focus:border-emerald-400'
+                  : 'border-rose-200 focus:border-rose-400'
+              }`}
+            />
+            <span className="text-xs font-extrabold text-slate-500">pts</span>
+          </div>
+
+          {pointsInput !== '' && !isValidPoints && (
+            <p className="text-[11px] font-bold text-rose-600 mt-1">
+              Ingresa un número entero mayor o igual a 1.
+            </p>
+          )}
+
+          {exceedsBalance && (
+            <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-squircle-sm px-2.5 py-1.5 mt-2 flex items-center gap-1.5">
+              <AlertTriangle size={13} className="shrink-0 text-amber-600" />
+              <span>
+                {selectedChild.name} tiene {selectedChild.currentPoints} pts; su saldo quedará en 0 pts (sin saldo negativo).
+              </span>
+            </p>
+          )}
         </div>
 
         {/* Motivo Frecuente */}
@@ -149,7 +198,8 @@ export const QuickPointsModal = ({ isOpen, onClose, initialIsBonus = true }) => 
             variant={isBonus ? 'green' : 'coral'}
             size="sm"
             type="submit"
-            className="text-xs font-bold"
+            disabled={!isValidPoints}
+            className="text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isBonus ? 'Confirmar Bono' : 'Confirmar Sanción'}
           </ChunkyButton>

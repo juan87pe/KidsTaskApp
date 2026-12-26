@@ -117,3 +117,13 @@ Entonces se muestra la línea de tiempo unificada del niño seleccionado incluye
 Cuando selecciona el filtro "Cupones"
 Entonces se muestran únicamente los eventos de cupones de ese niño.
 ```
+
+### Escenario: Fecha actual y salto directo desde tareas faltantes de Inicio 360° al día exacto en Calendario [REQ-CAL-011]
+```gherkin
+Dado que existen tareas "missed" y "unreviewed" de días anteriores en "calendarHistory"
+Cuando el padre visualiza "Inicio 360°"
+Entonces el encabezado muestra la fecha local del día actual
+Y la sección "Auditoría & Calendario Histórico" muestra de forma compacta únicamente esas tareas faltantes con su fecha, hijo y etiqueta ("Sin revisar" o "No realizada")
+Cuando el padre pulsa una de esas tareas
+Entonces se abre "Calendario" en el mes, día e hijo exactos de dicha tarea.
+```

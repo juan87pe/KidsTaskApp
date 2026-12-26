@@ -408,4 +408,57 @@ describe('Feature 06: Gamificación, Bonos, Sanciones y Reglas de Puntos (BDD Sc
     expect(resetCoupon.rewardTitle).toContain('8 min de Tablet o TV');
     expect(resetCoupon.status).toBe('active');
   });
+
+  it('Escenario 11: Asignación de bono con cantidad personalizada libre [REQ-GAM-001]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('parent_dash');
+    fireEvent.click(screen.getByRole('button', { name: /Dar Bono/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('🌟 Otorgar Bono Rápido')).toBeInTheDocument();
+    });
+
+    const customInput = screen.getByLabelText(/Cantidad personalizada/i);
+    fireEvent.change(customInput, { target: { value: '37' } });
+    fireEvent.change(screen.getByPlaceholderText(/motivo personalizado/i), { target: { value: 'Gran iniciativa' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Bono' }));
+
+    await waitFor(() => {
+      // Mateo inicia con 150 + 37 = 187
+      expect(screen.getByText(/187 Puntos/i)).toBeInTheDocument();
+    });
+  });
+
+  it('Escenario 12: Sanción personalizada con advertencia de piso 0 [REQ-GAM-002]', async () => {
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('parent_dash');
+    fireEvent.click(screen.getByRole('button', { name: /Sanción/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('⚠️ Aplicar Sanción de Puntos')).toBeInTheDocument();
+    });
+
+    // Seleccionar a Sofía (90 pts)
+    fireEvent.click(screen.getByRole('button', { name: /Sofía/i }));
+    const customInput = screen.getByLabelText(/Cantidad personalizada/i);
+    fireEvent.change(customInput, { target: { value: '120' } });
+
+    expect(screen.getByText(/saldo quedará en 0 pts/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Sanción' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('⚠️ Aplicar Sanción de Puntos')).not.toBeInTheDocument();
+      expect(screen.getByText(/^0 Puntos$/i)).toBeInTheDocument();
+    });
+  });
 });

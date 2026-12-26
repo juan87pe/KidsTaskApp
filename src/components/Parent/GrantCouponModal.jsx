@@ -1,41 +1,91 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Lock } from 'lucide-react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { RewardSearchPicker } from './RewardSearchPicker';
 import { useApp } from '../../context/AppContext';
 
 export const GrantCouponModal = ({ isOpen, onClose, reward = null, onGranted = null }) => {
   const { data, grantCouponToChild } = useApp();
   const childrenList = data.children || [];
+  const rewardsList = data.rewards || [];
 
-  const getEligibleChildren = () => {
-    if (!reward) return childrenList;
-    const avail = Array.isArray(reward.availableFor) ? reward.availableFor[0] : reward.availableFor;
+  const getEligibleChildrenFor = (target) => {
+    if (!target) return childrenList;
+    const avail = Array.isArray(target.availableFor) ? target.availableFor[0] : target.availableFor;
     if (!avail || avail === 'all') return childrenList;
     const specific = childrenList.filter(c => c.id === avail);
     return specific.length > 0 ? specific : childrenList;
   };
 
-  const eligibleChildren = getEligibleChildren();
-  const [selectedChildId, setSelectedChildId] = useState(eligibleChildren[0]?.id || '');
+  const [selectedRewardId, setSelectedRewardId] = useState(reward?.id || '');
+  const [selectedChildId, setSelectedChildId] = useState('');
   const [reason, setReason] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
+  const activeReward = useMemo(() => {
+    if (reward) return reward;
+    return rewardsList.find(r => r.id === selectedRewardId) || null;
+  }, [reward, rewardsList, selectedRewardId]);
+
+  const eligibleChildren = useMemo(
+    () => getEligibleChildrenFor(activeReward),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeReward, childrenList]
+  );
+
+  // Reset modal state on open
   useEffect(() => {
     if (!isOpen) return;
-    const eligible = getEligibleChildren();
-    setSelectedChildId(eligible[0]?.id || '');
+    setErrorMsg('');
     setReason('');
+    if (reward) {
+      setSelectedRewardId(reward.id);
+      const eligible = getEligibleChildrenFor(reward);
+      setSelectedChildId(eligible[0]?.id || '');
+    } else {
+      const firstUnlocked = rewardsList.find(r => !r.isLocked) || null;
+      setSelectedRewardId(firstUnlocked?.id || '');
+      const eligible = getEligibleChildrenFor(firstUnlocked);
+      setSelectedChildId(eligible[0]?.id || '');
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, reward?.id]);
 
-  if (!isOpen || !reward) return null;
+  // Recalculate selectedChildId whenever the chosen reward changes and previous child is no longer eligible
+  useEffect(() => {
+    if (!isOpen) return;
+    if (eligibleChildren.length === 0) {
+      setSelectedChildId('');
+      return;
+    }
+    if (!eligibleChildren.some(c => c.id === selectedChildId)) {
+      setSelectedChildId(eligibleChildren[0].id);
+    }
+  }, [isOpen, eligibleChildren, selectedChildId]);
+
+  if (!isOpen) return null;
+
+  const isLocked = Boolean(activeReward?.isLocked);
+  const canSubmit = Boolean(activeReward && !isLocked && selectedChildId);
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (!activeReward) {
+      setErrorMsg('Selecciona un premio disponible.');
+      return;
+    }
+    if (activeReward.isLocked) {
+      setErrorMsg('Este premio está bloqueado. Desbloquéalo primero en Premios para otorgarlo como cupón.');
+      return;
+    }
     if (!selectedChildId) return;
-    const res = grantCouponToChild(selectedChildId, reward.id, reason.trim());
+    const res = grantCouponToChild(selectedChildId, activeReward.id, reason.trim());
     if (res?.ok) {
       onGranted?.(res.coupon, selectedChildId);
       onClose();
+    } else if (res?.error) {
+      setErrorMsg(res.error);
     }
   };
 
@@ -43,20 +93,59 @@ export const GrantCouponModal = ({ isOpen, onClose, reward = null, onGranted = n
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="🎟️ Asignar como Cupón"
-      subtitle={`Entrega "${reward.title}" sin descontar puntos`}
+      title={reward ? '🎟️ Asignar como Cupón' : '🎟️ Dar Cupón'}
+      subtitle={
+        reward
+          ? `Entrega "${reward.title}" sin descontar puntos`
+          : 'Busca y elige un premio desbloqueado para entregarlo como cupón'
+      }
       maxWidth="max-w-md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-3 rounded-squircle-sm bg-purple-50 border border-purple-200 flex items-center gap-3">
-          <span className="text-3xl">{reward.iconSvg || '🎁'}</span>
-          <div>
-            <h4 className="font-extrabold text-sm text-[#1E3A5F]">{reward.title}</h4>
-            <p className="text-[11px] font-semibold text-purple-700">
-              Cupón persistente (inmune al cierre diario/semanal)
-            </p>
+        {reward ? (
+          <div
+            className={`p-3 rounded-squircle-sm border flex items-center gap-3 ${
+              isLocked ? 'bg-slate-100 border-slate-300' : 'bg-purple-50 border-purple-200'
+            }`}
+          >
+            <span className="text-3xl">{reward.iconSvg || '🎁'}</span>
+            <div>
+              <h4 className="font-extrabold text-sm text-[#1E3A5F]">{reward.title}</h4>
+              <p className={`text-[11px] font-semibold ${isLocked ? 'text-rose-700' : 'text-purple-700'}`}>
+                {isLocked
+                  ? 'Premio bloqueado — desbloquéalo primero en Premios para otorgarlo como cupón.'
+                  : 'Cupón persistente (inmune al cierre diario/semanal)'}
+              </p>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div>
+            <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1.5 uppercase">
+              Elige el premio:
+            </label>
+            <RewardSearchPicker
+              rewards={rewardsList}
+              childrenList={childrenList}
+              mode="single"
+              selectedIds={selectedRewardId ? [selectedRewardId] : []}
+              onChangeSelectedIds={(ids) => {
+                setSelectedRewardId(ids[0] || '');
+                setErrorMsg('');
+              }}
+              disableLocked={true}
+              lockedBadgeText="Bloqueado"
+              lockedHintText="Los premios bloqueados no se pueden dar como cupón. Desbloquéalos primero en Premios."
+              searchPlaceholder="Buscar premio disponible por nombre..."
+            />
+          </div>
+        )}
+
+        {errorMsg && (
+          <p role="alert" className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-squircle-sm px-2.5 py-1.5 flex items-center gap-1.5">
+            <Lock size={12} className="shrink-0" />
+            <span>{errorMsg}</span>
+          </p>
+        )}
 
         <div>
           <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1.5 uppercase">
@@ -106,7 +195,8 @@ export const GrantCouponModal = ({ isOpen, onClose, reward = null, onGranted = n
             variant="sky"
             size="sm"
             type="submit"
-            className="text-xs font-bold"
+            disabled={!canSubmit}
+            className="text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Confirmar y Dar Cupón 🎟️
           </ChunkyButton>

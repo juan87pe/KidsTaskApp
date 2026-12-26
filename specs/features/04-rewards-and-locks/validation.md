@@ -115,6 +115,28 @@ Cuando elige "Eliminar y devolver +80 pts"
 Entonces el cupón pasa a "revoked" con "refundedPoints: 80" y se acredita una transacción "refund_reversal" de +80 puntos hoy.
 ```
 
+### Escenario: Bloqueo múltiple de premios con buscador desde Inicio 360° y protección de premios ya bloqueados [REQ-REW-004]
+```gherkin
+Dado que el padre se encuentra en "Inicio 360°" y un premio ya está bloqueado
+Cuando pulsa "Bloquear Premio"
+Entonces se abre "RewardLockModal" con buscador de texto y lista de premios con casillas
+Y el premio que ya estaba bloqueado aparece marcado como "Ya bloqueado" y deshabilitado
+Cuando filtra por texto, selecciona dos premios desbloqueados, elige duración "1 Semana" y motivo "Semana de exámenes"
+Y pulsa "Confirmar Bloqueo"
+Entonces ambos premios quedan bloqueados sin desbloquear el premio previamente restringido
+Y al reabrir el modal, duración y motivo vuelven limpios a sus valores por defecto.
+```
+
+### Escenario: Dar Cupón con buscador desde Inicio 360° o Premios excluyendo premios bloqueados [REQ-REW-009]
+```gherkin
+Dado que el premio "30 mins de Consola" está bloqueado y "Helado" está desbloqueado
+Cuando el padre pulsa "Dar Cupón" en "Inicio 360°" o en la parte superior de "Premios"
+Entonces se abre "GrantCouponModal" con buscador de texto y lista de premios
+Y "30 mins de Consola" aparece atenuado y deshabilitado con el aviso de desbloquearlo primero
+Y al buscar y seleccionar un premio exclusivo de un hijo específico, el selector de hijo se recalcula automáticamente al destinatario válido
+Y el padre puede confirmar la entrega del cupón para un premio desbloqueado.
+```
+
 ### Escenario: Accesos rápidos compactos Dar Bono y Sanción en Premios [REQ-GAM-001] [REQ-GAM-002]
 ```gherkin
 Dado que el padre se encuentra en la sección "Premios"

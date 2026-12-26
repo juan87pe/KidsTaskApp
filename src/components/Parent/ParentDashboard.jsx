@@ -4,22 +4,49 @@ import { Shield, Sparkles, Star, Users, CheckCircle2, Clock, Gift, Lock, Calenda
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 
-export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock }) => {
+export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGrantCoupon }) => {
   const {
     data,
     activeTutor,
+    getTodayStr,
     getUnreviewedPastTasks,
+    getMissingPastTasks,
     setActiveParentTab,
     setActiveChildControlId,
+    setSelectedCalendarDate,
     logoutToProfileSelect
   } = useApp();
+
+  const todayStr = getTodayStr ? getTodayStr() : (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  })();
+
+  const formattedToday = (() => {
+    const [y, m, d] = todayStr.split('-').map(Number);
+    const localDate = new Date(y, (m || 1) - 1, d || 1);
+    const raw = localDate.toLocaleDateString('es-ES', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  })();
 
   const pendingTasks = data.todayAssignments.filter(a => a.status === 'requested');
   const pendingRedemptions = data.pendingRedemptions || [];
   const unreviewedPastTasks = getUnreviewedPastTasks();
+  const missingPastTasks = getMissingPastTasks();
   const totalPending = pendingTasks.length + pendingRedemptions.length + unreviewedPastTasks.length;
 
   const lockedRewards = data.rewards.filter(r => r.isLocked);
+
+  const handleOpenMissingTaskDate = (dateStr, childId) => {
+    setActiveChildControlId(childId);
+    setSelectedCalendarDate(dateStr);
+    setActiveParentTab('calendar');
+  };
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto pb-24 select-none">
@@ -38,6 +65,10 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock }) => {
           <h1 className="text-2xl font-extrabold text-[#1E3A5F]">
             ¡Hola, {activeTutor.name}! 👋
           </h1>
+          <p className="text-xs font-semibold text-slate-500 mt-0.5 flex items-center gap-1.5" data-testid="parent-current-date">
+            <Calendar size={12} className="text-sky-600 shrink-0" />
+            <span>{formattedToday}</span>
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -179,7 +210,7 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock }) => {
           Acciones Rápidas ⚡
         </h3>
         
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           <button
             onClick={() => onOpenQuickPoints(true)}
             className="p-3.5 rounded-squircle-md bg-white border-2 border-emerald-200 shadow-chunky-green text-center hover:bg-emerald-50 active:translate-y-1 transition"
@@ -197,6 +228,14 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock }) => {
           </button>
 
           <button
+            onClick={onOpenGrantCoupon}
+            className="p-3.5 rounded-squircle-md bg-white border-2 border-purple-200 text-center hover:bg-purple-50 active:translate-y-1 transition shadow-sm"
+          >
+            <span className="text-2xl block mb-1">🎟️</span>
+            <span className="text-xs font-bold text-purple-800 block">Dar Cupón</span>
+          </button>
+
+          <button
             onClick={onOpenRewardLock}
             className="p-3.5 rounded-squircle-md bg-white border-2 border-amber-200 shadow-chunky-gold text-center hover:bg-amber-50 active:translate-y-1 transition"
           >
@@ -206,7 +245,7 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock }) => {
 
           <button
             onClick={() => setActiveParentTab('library')}
-            className="p-3.5 rounded-squircle-md bg-white border-2 border-sky-200 shadow-chunky-sky text-center hover:bg-sky-50 active:translate-y-1 transition"
+            className="col-span-2 sm:col-span-1 p-3.5 rounded-squircle-md bg-white border-2 border-sky-200 shadow-chunky-sky text-center hover:bg-sky-50 active:translate-y-1 transition"
           >
             <span className="text-2xl block mb-1">📚</span>
             <span className="text-xs font-bold text-sky-800 block">Biblioteca</span>
@@ -249,25 +288,76 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock }) => {
         </GlassCard>
       )}
 
-      {/* 6. Feed de Actividad Reciente & Enlace a Calendario de Auditoría */}
-      <GlassCard className="p-4 border-2 border-slate-200">
-        <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+      {/* 6. Tareas Faltantes de Días Anteriores & Enlace a Calendario de Auditoría */}
+      <GlassCard className="p-4 border-2 border-slate-200 space-y-3">
+        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
           <h4 className="font-extrabold text-sm text-[#1E3A5F] flex items-center gap-1.5">
             <Calendar size={16} className="text-slate-500" />
             <span>Auditoría & Calendario Histórico</span>
           </h4>
+          {missingPastTasks.length > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-extrabold">
+              {missingPastTasks.length} faltante{missingPastTasks.length > 1 ? 's' : ''}
+            </span>
+          )}
         </div>
 
-        <p className="text-xs text-slate-500 mb-3">
-          Revisa días anteriores, tareas realizadas vs omitidas y utiliza las herramientas de corrección retroactiva para revocar o reembolsar puntos.
-        </p>
+        {missingPastTasks.length === 0 ? (
+          <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-squircle-sm px-3 py-2 flex items-center gap-1.5">
+            <CheckCircle2 size={14} className="shrink-0" />
+            <span>Sin tareas faltantes de días anteriores.</span>
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            {missingPastTasks.map(({ dateStr, childId, task, status }) => {
+              const child = data.children.find(c => c.id === childId);
+              const isUnreviewed = status === 'unreviewed';
+              return (
+                <button
+                  key={`${dateStr}-${childId}-${task.id}`}
+                  type="button"
+                  onClick={() => handleOpenMissingTaskDate(dateStr, childId)}
+                  className={`w-full p-2.5 rounded-squircle-sm border-2 text-left flex items-center justify-between gap-2 transition hover:brightness-95 ${
+                    isUnreviewed
+                      ? 'bg-orange-50 border-orange-200 text-orange-950'
+                      : 'bg-rose-50 border-rose-200 text-rose-950'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                      <span className="text-[#1E3A5F]">{dateStr}</span>
+                      <span className="text-slate-400">•</span>
+                      <span>{child?.avatar} {child?.name}</span>
+                    </div>
+                    <p className="text-xs font-extrabold text-[#1E3A5F] truncate">
+                      {task.title}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                        isUnreviewed
+                          ? 'bg-orange-200 text-orange-900'
+                          : 'bg-rose-200 text-rose-900'
+                      }`}
+                    >
+                      {isUnreviewed ? 'Sin revisar' : 'No realizada'}
+                    </span>
+                    <ArrowRight size={13} className="text-slate-500" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <button
+          type="button"
           onClick={() => setActiveParentTab('calendar')}
-          className="w-full py-2.5 px-4 rounded-squircle-md bg-slate-800 text-white text-xs font-bold shadow-chunky-slate flex items-center justify-center gap-2 hover:bg-slate-700 active:translate-y-0.5 transition"
+          className="w-full py-2 px-3 rounded-squircle-sm bg-slate-100 hover:bg-slate-200 text-[#1E3A5F] text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
         >
-          <span>📅 Ver Calendario Completo e Historial de Auditoría</span>
-          <ArrowRight size={14} />
+          <span>Ver calendario completo</span>
+          <ArrowRight size={13} />
         </button>
       </GlassCard>
 

@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { AppProvider, useApp } from '../../context/AppContext';
 import { App } from '../../App';
+import { INITIAL_DATA } from '../../data/initialData';
 
 describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroactivas (BDD Scenarios)', () => {
   beforeEach(() => {
@@ -736,6 +737,67 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     await waitFor(() => {
       expect(screen.getByText(/Cupón utilizado: 30 mins de Consola/i)).toBeInTheDocument();
       expect(screen.queryByText('Hacer la cama')).not.toBeInTheDocument();
+    });
+  });
+
+  it('Escenario 13: Fecha actual y salto directo desde tareas faltantes de Inicio 360° al día exacto en Calendario [REQ-CAL-011]', async () => {
+    const seeded = JSON.parse(JSON.stringify(INITIAL_DATA));
+    seeded.calendarHistory['2026-07-15'] = {
+      'child-sofia': {
+        status: 'missed',
+        netPoints: 0,
+        penalties: 0,
+        tasks: [
+          { id: 'miss-sof-1', title: 'Ordenar escritorio', points: 15, status: 'missed' }
+        ],
+        bonuses: [],
+        penaltiesList: [],
+        redemptions: []
+      }
+    };
+    seeded.calendarHistory['2026-07-16'] = {
+      'child-mateo': {
+        status: 'partial',
+        netPoints: 0,
+        penalties: 0,
+        tasks: [
+          { id: 'unrev-mat-1', title: 'Leer cuento', points: 10, status: 'unreviewed', completedAt: '20:00' }
+        ],
+        bonuses: [],
+        penaltiesList: [],
+        redemptions: []
+      }
+    };
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify(seeded));
+
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    // Entrar a Inicio 360°
+    fireEvent.click(screen.getByText('Ingresar con PIN'));
+    ['1', '2', '3', '4'].forEach(d => fireEvent.click(screen.getByRole('button', { name: d })));
+    await waitFor(() => {
+      expect(screen.getByText(/Auditoría & Calendario Histórico/i)).toBeInTheDocument();
+    });
+
+    // Fecha actual visible en el encabezado
+    expect(screen.getByTestId('parent-current-date')).toBeInTheDocument();
+
+    // Tareas faltantes mostradas con etiqueta corta
+    const missedBtn = screen.getByRole('button', { name: /Ordenar escritorio/i });
+    expect(within(missedBtn).getByText('No realizada')).toBeInTheDocument();
+    const unrevBtn = screen.getByRole('button', { name: /Leer cuento/i });
+    expect(within(unrevBtn).getByText('Sin revisar')).toBeInTheDocument();
+
+    // Al pulsar "Ordenar escritorio" debe saltar a Calendario en 2026-07-15 para Sofía
+    fireEvent.click(missedBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/2026-07-15 \(Sofía\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Julio 2026/i)).toBeInTheDocument();
+      expect(screen.getByText('Ordenar escritorio')).toBeInTheDocument();
     });
   });
 });

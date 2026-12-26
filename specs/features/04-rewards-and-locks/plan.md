@@ -9,13 +9,15 @@
 
 - **Modify:**
   - `src/App.jsx`: Orquestación de `editingReward` entre `RewardManager` y `RewardEditorModal`.
-  - `src/components/Parent/RewardManager.jsx`: Lista de premios (con botón `Dar Cupón`), franja compacta `Dar Bono`/`Sanción` (`QuickPointsModal`), bloqueo/desbloqueo, edición, borrado con confirmación y cartera de cupones activos + movidos hoy.
-  - `src/components/Parent/GrantCouponModal.jsx`: Modal para otorgar un cupón directo desde cada recompensa.
+  - `src/components/Parent/ParentDashboard.jsx`: Acceso rápido `Dar Cupón` y `Bloquear Premio` (en modo múltiple).
+  - `src/components/Parent/RewardManager.jsx`: Lista de premios (con botón `Dar Cupón` por tarjeta deshabilitado si está bloqueado y botón superior `Dar Cupón` con buscador), franja compacta `Dar Bono`/`Sanción` (`QuickPointsModal`), bloqueo/desbloqueo, edición, borrado con confirmación y cartera de cupones activos + movidos hoy.
+  - `src/components/Parent/RewardSearchPicker.jsx`: Componente reutilizable con buscador por texto y lista seleccionable (modo individual o múltiple) que deshabilita premios bloqueados con advertencia.
+  - `src/components/Parent/GrantCouponModal.jsx`: Modal para otorgar un cupón desde tarjeta preseleccionada o desde selector con buscador, bloqueando premios restringidos y recalculando `selectedChildId` según `availableFor`.
   - `src/components/Common/ConfirmActionModal.jsx` y `src/components/Common/ActionToast.jsx`: Confirmación modal para acciones destructivas/sensibles y toast flotante `Deshacer` (6 s).
   - `src/components/Parent/RewardEditorModal.jsx`: Creación/edición con `pointsCost`, `availableFor` e iconos vectoriales.
-  - `src/components/Parent/RewardLockModal.jsx`: Selector de duración dinámico desde la fecha/hora actual (sin fechas fijas) y motivo.
+  - `src/components/Parent/RewardLockModal.jsx`: Modo individual (desde `Premios`) y selección múltiple con buscador (desde `Inicio 360°`), marcando `Ya bloqueado` como deshabilitado y reiniciando `duration` y `reason` al reabrir.
   - `src/components/Kid/KidRewardStore.jsx`: Tienda del niño con barra de progreso, candado y cuenta regresiva dinámica (`lockUntil` / `lockDuration`).
-  - `src/context/AppContext.jsx`: `saveReward`, `deleteReward`, `toggleRewardLock` (preservando `null` en bloqueo indefinido), `requestRewardRedemption`, `authorizeRedemption` (registrando actor real y `calendarHistory`), `rejectRedemption`, `unmarkCouponAsUsed`, `revokeCoupon(..., { refundPoints })` y estado global `toast`.
+  - `src/context/AppContext.jsx`: `saveReward`, `deleteReward`, `lockRewards` (bloqueo explícito no-alternante), `toggleRewardLock` (preservando `null` en bloqueo indefinido), `requestRewardRedemption`, `authorizeRedemption` (registrando actor real y `calendarHistory`), `rejectRedemption`, `grantCouponToChild` (rechaza premios bloqueados), `unmarkCouponAsUsed`, `revokeCoupon(..., { refundPoints })` y estado global `toast`.
   - `src/test/features/04-rewards-and-locks.test.jsx`.
 
 ---
@@ -31,6 +33,8 @@
 - [x] `TASK-REW-07`: Habilitar edición completa de premios existentes desde `RewardManager.jsx` (`Edit2`), conectar `editingReward` en `App.jsx`, sincronizar estado/icono personalizado en `RewardEditorModal.jsx`, sincronizar `autoLiquidation` y guarda de modo proporcional en `saveReward`, y añadir escenarios 8 y 9 en `04-rewards-and-locks.test.jsx`. (`[REQ-REW-001]`, `[REQ-REW-002]`, `[REQ-REW-003]`)
 - [x] `TASK-REW-08`: Añadir botón `Dar Cupón` por recompensa (`GrantCouponModal`), retirar formulario inline e historial local de `RewardManager.jsx`, mantener tarjetas usadas hoy en verde con botón `Revertir` (`unmarkCouponAsUsed`), añadir confirmación explícita con opción de reembolso en `revokeCoupon` y toast `Deshacer` (escenarios 10–12). (`[REQ-REW-009]`)
 - [x] `TASK-REW-09`: Añadir franja compacta `Dar Bono (puntos)` / `Sanción (puntos)` en `RewardManager.jsx` reutilizando `QuickPointsModal` y cubrir con Escenario 13. (`[REQ-GAM-001]`, `[REQ-GAM-002]`)
+- [x] `TASK-REW-10`: Extender `RewardLockModal.jsx` con modo de selección múltiple (buscador + checkboxes) al abrirse desde `Inicio 360°`, marcar/deshabilitar premios `Ya bloqueado`, reiniciar `duration` y `reason` al reabrir, y añadir `lockRewards(rewardIds, lockConfig)` no-alternante en `AppContext.jsx`. (`[REQ-REW-004]`)
+- [x] `TASK-REW-11`: Crear componente reutilizable `RewardSearchPicker.jsx` para búsqueda por texto; extender `GrantCouponModal.jsx` con selector opcional de premio, restricción de premios bloqueados y recálculo de `selectedChildId`; añadir botón `Dar Cupón` en `Inicio 360°` y en la barra superior de `Premios`, deshabilitando `Dar Cupón` en tarjetas bloqueadas. (`[REQ-REW-009]`)
 
 ---
 

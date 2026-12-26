@@ -8,11 +8,12 @@
 ## 1. Target Scope & File Boundary
 
 - **Modify:**
-  - `src/components/Calendar/ParentCalendarAudit.jsx`: Calendario mensual con navegación de mes/año, botón `Ir a Hoy`, selector `Calendario` | `Historial de Sucesos`, mapa de calor tetracolor (🟢/🟡/🔴/⚪) + indicador `📅 prog.`, confirmaciones modales y panel de detalle para pasado (auditoría), hoy (vivo) y futuro (programación).
+  - `src/components/Parent/ParentDashboard.jsx`: Fecha local actual alineada con `getTodayStr()` y lista compacta `"Auditoría & Calendario Histórico"` de tareas faltantes (`unreviewed` + `missed`) con salto directo al día exacto.
+  - `src/components/Calendar/ParentCalendarAudit.jsx`: Calendario mensual sincronizado con `selectedCalendarDate`, navegación de mes/año, botón `Ir a Hoy`, selector `Calendario` | `Historial de Sucesos`, mapa de calor tetracolor (🟢/🟡/🔴/⚪) + indicador `📅 prog.`, confirmaciones modales y panel de detalle para pasado (auditoría), hoy (vivo) y futuro (programación).
   - `src/components/Calendar/ChildEventHistory.jsx`: Línea de tiempo unificada de sucesos por niño con filtros por categoría.
   - `src/components/Parent/QuickTaskModal.jsx`: Soporte opcional `targetDate` y reinicio de formulario para preprogramar tareas en fechas futuras.
   - `src/components/Kid/KidCalendarAchievements.jsx`: Calendario infantil de logros en modo solo lectura.
-  - `src/context/AppContext.jsx`: `modifyPastTaskValidation(childId, dateStr, taskId)`, `refundRedemption(redemptionId, childId, dateStr)`, `revertPastBonusOrPenalty(childId, dateStr, entryId, kind)`, `scheduleTaskForDate(childId, dateStr, taskData)`, `removeScheduledTask(scheduledTaskId)`, `getTodayStr()` y materialización de `scheduledTasks` en `executeDailyReset`.
+  - `src/context/AppContext.jsx`: `selectedCalendarDate` / `setSelectedCalendarDate`, `getMissingPastTasks()`, `modifyPastTaskValidation(childId, dateStr, taskId)`, `refundRedemption(redemptionId, childId, dateStr)`, `revertPastBonusOrPenalty(childId, dateStr, entryId, kind)`, `scheduleTaskForDate(childId, dateStr, taskData)`, `removeScheduledTask(scheduledTaskId)`, `getTodayStr()` y materialización de `scheduledTasks` en `executeDailyReset`.
   - `src/test/features/05-calendar-and-audit.test.jsx`.
 
 ---
@@ -27,6 +28,7 @@
 - [x] `TASK-CAL-06`: Ampliar `src/test/features/05-calendar-and-audit.test.jsx` verificando mapa tetracolor, navegación mensual, Opción B2, ledger, `totalPointsEarned` y nivel. (`[REQ-CAL-001]`..`[REQ-CAL-008]`)
 - [x] `TASK-CAL-07`: Implementar navegación `Ir a Hoy`, desplazamiento automático al panel de detalle, vista viva de hoy, preprogramación futura (`scheduledTasks`) desde calendario/biblioteca/rutina, materialización en `executeDailyReset` y escenarios 10 y 11 en `05-calendar-and-audit.test.jsx`. (`[REQ-CAL-001]`, `[REQ-CAL-009]`)
 - [x] `TASK-CAL-08`: Crear `ChildEventHistory.jsx` integrado en `ParentCalendarAudit.jsx` (`Calendario` | `Historial de Sucesos`), añadir `ConfirmActionModal` para anulación/reembolso/quitar programada y añadir Escenario 12. (`[REQ-CAL-010]`)
+- [x] `TASK-CAL-09`: Sincronizar `ParentCalendarAudit.jsx` con `selectedCalendarDate` (hijo, mes, año y día), añadir fecha local actual en `ParentDashboard.jsx` y reemplazar el texto extenso de `"Auditoría & Calendario Histórico"` por la lista compacta de tareas `unreviewed` y `missed` de días anteriores con salto directo al día. (`[REQ-CAL-011]`)
 
 ---
 

@@ -8,10 +8,10 @@
 ## 1. Requerimientos Funcionales en Sintaxis EARS
 
 ### [REQ-GAM-001] Otorgamiento de Bono Instantáneo
-- **CUANDO** un padre configure y confirme un bono en `QuickPointsModal` (accesible desde `Inicio 360°` o desde el acceso rápido compacto en `Premios`) seleccionando un hijo, valor (`+5, +10, +15, +20, +50 ⭐`) y motivo, el sistema deberá emitir una transacción de tipo `bonus` e incrementar el saldo del niño al instante.
+- **CUANDO** un padre configure y confirme un bono en `QuickPointsModal` (en cualquier punto de entrada de la app, incluyendo `Inicio 360°` y `Premios`) seleccionando un hijo, una cantidad **entera libre `>= 1`** (mediante atajos rápidos `+5, +10, +15, +20, +50 ⭐` o entrada numérica personalizada) y un motivo, el sistema deberá emitir una transacción de tipo `bonus` e incrementar el saldo del niño al instante.
 
 ### [REQ-GAM-002] Aplicación de Sanción Instantánea
-- **CUANDO** un padre confirme una sanción en `QuickPointsModal` (accesible desde `Inicio 360°` o desde el acceso rápido compacto en `Premios`) seleccionando un valor (`-5, -10, -15, -20 ⭐`) y motivo, el sistema deberá emitir una transacción de tipo `penalty` y deducir los puntos del saldo del niño.
+- **CUANDO** un padre confirme una sanción en `QuickPointsModal` (en cualquier punto de entrada de la app, incluyendo `Inicio 360°` y `Premios`) seleccionando una cantidad **entera libre `>= 1`** (mediante atajos rápidos `-5, -10, -15, -20 ⭐` o entrada numérica personalizada) y un motivo, el sistema deberá emitir una transacción de tipo `penalty` y deducir los puntos del saldo del niño respetando el piso mínimo de `0` (mostrando una advertencia previa si el descuento supera el saldo actual).
 
 ### [REQ-GAM-003] Regla de Acumulación Continua (Default)
 - **CUANDO** ocurra el cierre de jornada (`executeDailyReset`) y la política del hogar sea `continuous`, el sistema deberá mantener intacto el saldo acumulado (`currentPoints`) a través de los días y semanas.

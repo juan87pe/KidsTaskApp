@@ -87,7 +87,7 @@ export const AppProvider = ({ children }) => {
   // Modals & Overlays
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [pinCallbackTarget, setPinCallbackTarget] = useState(null);
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState('2026-08-25');
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState(null);
   const [activeChildControlId, setActiveChildControlId] = useState('child-mateo');
   const [pinLockout, setPinLockout] = useState(() => loadLockoutState());
   const [toast, setToast] = useState(null);
@@ -433,6 +433,26 @@ export const AppProvider = ({ children }) => {
         (dayEntry?.tasks || []).forEach(task => {
           if (task.status === 'unreviewed') {
             result.push({ dateStr, childId, task });
+          }
+        });
+      });
+    });
+    return result;
+  }, [data]);
+
+  const getMissingPastTasks = useCallback((stateRef = data) => {
+    const todayStr = getTodayStr();
+    const result = [];
+    const dates = Object.keys(stateRef.calendarHistory || {})
+      .filter(d => d < todayStr)
+      .sort()
+      .reverse();
+    dates.forEach(dateStr => {
+      const byChild = stateRef.calendarHistory[dateStr] || {};
+      Object.entries(byChild).forEach(([childId, dayEntry]) => {
+        (dayEntry?.tasks || []).forEach(task => {
+          if (task.status === 'unreviewed' || task.status === 'missed') {
+            result.push({ dateStr, childId, task, status: task.status });
           }
         });
       });
@@ -1483,6 +1503,12 @@ export const AppProvider = ({ children }) => {
     if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
     const reward = data.rewards.find(r => r.id === rewardId);
     if (!reward) return { ok: false, error: 'Premio no encontrado en el catálogo.' };
+    if (reward.isLocked) {
+      return {
+        ok: false,
+        error: 'Este premio está bloqueado. Desbloquéalo primero en Premios para otorgarlo como cupón.'
+      };
+    }
     const todayStr = getTodayStr();
     const actorName = activeTutor?.name || 'Papás';
 
@@ -1695,6 +1721,32 @@ export const AppProvider = ({ children }) => {
       rewards: prev.rewards.filter(r => r.id !== id)
     }));
     return { ok: true };
+  };
+
+  // Explicit non-toggling lock for one or multiple rewards (never unlocks already-locked items)
+  const lockRewards = (rewardIds, lockConfig = {}) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const idSet = new Set(Array.isArray(rewardIds) ? rewardIds : [rewardIds]);
+    if (idSet.size === 0) return { ok: false, error: 'Selecciona al menos un premio.' };
+    const isIndefinite = lockConfig.lockUntil === null || lockConfig.lockDuration === 'Indefinido';
+    const defaultUntil = new Date(Date.now() + 2 * 86400000).toISOString();
+    let lockedCount = 0;
+
+    setData(prev => ({
+      ...prev,
+      rewards: prev.rewards.map(r => {
+        if (!idSet.has(r.id) || r.isLocked) return r;
+        lockedCount += 1;
+        return {
+          ...r,
+          isLocked: true,
+          lockUntil: isIndefinite ? null : (lockConfig.lockUntil || defaultUntil),
+          lockReason: lockConfig.lockReason || 'Restricción parental temporal',
+          lockDuration: lockConfig.lockDuration || '2 días'
+        };
+      })
+    }));
+    return { ok: true, lockedCount };
   };
 
   // Lock / Unlock Reward (preserves null for indefinite locks)
@@ -2898,6 +2950,7 @@ export const AppProvider = ({ children }) => {
         getPendingMandatoryTasks,
         getSpecialRewardEligibility,
         getUnreviewedPastTasks,
+        getMissingPastTasks,
         markTaskAsRequestedByKid,
         approveTask,
         rejectTask,
@@ -2933,6 +2986,7 @@ export const AppProvider = ({ children }) => {
         dismissToast,
         saveReward,
         deleteReward,
+        lockRewards,
         toggleRewardLock,
         modifyPastTaskValidation,
         revokeApprovedTask,

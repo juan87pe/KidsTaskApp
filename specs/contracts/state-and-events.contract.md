@@ -1,6 +1,6 @@
 # Contrato de Estados y API de Contexto (`AppContext`)
 
-> **Versión:** 2.2.0  
+> **Versión:** 2.3.0  
 > **Área:** Contratos de Interfaz, Transiciones de Estado y Métodos de `AppContext`  
 
 ---
@@ -57,7 +57,8 @@ stateDiagram-v2
 ```
 
 ### Control Exclusivo Parental de Cupones:
-- `grantCouponToChild(childId, rewardId, reason)`: Solo padre; otorga un Cupón `active` del catálogo sin descontar puntos (invocable desde cada tarjeta de recompensa vía `GrantCouponModal`).
+- `grantCouponToChild(childId, rewardId, reason)`: Solo padre; otorga un Cupón `active` del catálogo sin descontar puntos (invocable desde cada tarjeta de recompensa, desde la barra superior de `Premios` o desde `Inicio 360°` vía `GrantCouponModal`). **Rechaza premios bloqueados (`isLocked === true`)** devolviendo `{ ok: false, error }`.
+- `lockRewards(rewardIds, lockConfig = {})`: Solo padre; bloquea explícitamente uno o varios premios sin alternar estado (omite premios ya bloqueados para evitar desbloqueos accidentales) y retorna `{ ok, lockedCount }`.
 - `markCouponAsUsed(couponId)`: Solo padre; cambia `active -> used`.
 - `unmarkCouponAsUsed(couponId)`: Solo padre; revierte `used -> active` limpiando `usedAt` y `usedBy` (sin alterar el ledger).
 - `revokeCoupon(couponId, reason, options = { refundPoints: false })`: Solo padre; cambia `active -> revoked` (solo si está `active`). Cuando `options.refundPoints === true` y `pointsSpent > 0`, emite una transacción `refund_reversal` acreditando `+pointsSpent` hoy y registra `refundedPoints`.
@@ -131,3 +132,4 @@ Ejecutado automáticamente al iniciar/hidratar o cruzar las `23:59:59` cuando `l
 3. **`modifyPastTaskValidation(dateStr, childId, taskId)`:** Mantiene compatibilidad para validación retroactiva (Bono de Justicia, `+points` en `todayStr`) y revocación sin penalización por defecto.
 4. **`refundRedemption(redemptionId, childId, dateStr)`:** Idempotente si `isRefunded === false`; empareja estrictamente por `sourceRefId === redemptionId`, marca `isReversed: true` y emite `refund_reversal` por `+pointsCost` en `todayStr`.
 5. **`revertPastBonusOrPenalty(dateStr, childId, itemId, itemType)`:** Marca `isReversed: true` y emite `retroactive_adjustment` compensatorio (usando `dateStr` en bonos de ciclo cerrado y `todayStr` en sanciones) recalibrando `netPoints` y el balance proyectado.
+6. **`getMissingPastTasks()` y sincronización con `selectedCalendarDate`:** `getMissingPastTasks()` devuelve las tareas de fechas `< todayStr` con estado `'unreviewed'` o `'missed'` ordenadas de la más reciente a la más antigua. `ParentCalendarAudit.jsx` sincroniza `selectedDate`, `viewYear`, `viewMonth` y `viewMode = 'calendar'` cuando `selectedCalendarDate` se establece desde `Inicio 360°`.

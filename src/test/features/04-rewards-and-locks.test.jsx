@@ -859,4 +859,136 @@ describe('Feature 04: Premios, Costos y Bloqueos Temporales (BDD Scenarios)', ()
       expect(screen.getByText(/Aplicar Sanción de Puntos/i)).toBeInTheDocument();
     });
   });
+
+  it('Escenario 14: Bloqueo múltiple con buscador desde Inicio 360° y protección de premios ya bloqueados [REQ-REW-004]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('parent_dash');
+
+    // Abrir Bloquear Premio desde Inicio 360°
+    fireEvent.click(screen.getByRole('button', { name: /Bloquear Premio/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/🔒 Bloquear Premios/i)).toBeInTheDocument();
+    });
+
+    // El premio ya bloqueado ("Salida al parque") aparece deshabilitado con marca "Ya bloqueado"
+    const alreadyLockedOption = screen.getByRole('checkbox', { name: /Salida al parque/i });
+    expect(alreadyLockedOption).toBeDisabled();
+    expect(within(alreadyLockedOption).getByText(/Ya bloqueado/i)).toBeInTheDocument();
+
+    // Filtrar por texto y seleccionar "30 mins de Consola"
+    const searchInput = screen.getByLabelText(/Buscar premio/i);
+    fireEvent.change(searchInput, { target: { value: 'Consola' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /30 mins de Consola/i }));
+
+    // Limpiar filtro y seleccionar también "Elegir el postre del domingo"
+    fireEvent.change(searchInput, { target: { value: 'postre' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Elegir el postre del domingo/i }));
+
+    // Seleccionar duración y motivo, confirmar
+    fireEvent.click(screen.getByRole('button', { name: '1 Semana' }));
+    const reasonInput = screen.getByPlaceholderText(/Descanso por semana/i);
+    fireEvent.change(reasonInput, { target: { value: 'Semana de exámenes' } });
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar Bloqueo \(2\)/i }));
+
+    await waitFor(() => {
+      expect(appContextValue.data.rewards.find(r => r.id === 'rew-1').isLocked).toBe(true);
+      expect(appContextValue.data.rewards.find(r => r.id === 'rew-2').isLocked).toBe(true);
+      // Salida al parque sigue bloqueado (nunca se desbloqueó por accidente)
+      expect(appContextValue.data.rewards.find(r => r.id === 'rew-3').isLocked).toBe(true);
+      expect(appContextValue.data.rewards.find(r => r.id === 'rew-1').lockReason).toBe('Semana de exámenes');
+    });
+
+    // Al reabrir el modal, duración y motivo vuelven limpios a sus valores por defecto
+    fireEvent.click(screen.getByRole('button', { name: /Bloquear Premio/i }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText(/Descanso por semana/i)).toHaveValue('');
+    });
+  });
+
+  it('Escenario 15: Dar Cupón con buscador desde Inicio 360° y Premios excluyendo bloqueados y recalculando hijo [REQ-REW-009]', async () => {
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('parent_dash');
+
+    // Crear un premio exclusivo para Sofía
+    act(() => {
+      appContextValue.saveReward({
+        title: 'Clase especial de arte',
+        iconSvg: '🎨',
+        pointsCost: 25,
+        availableFor: 'child-sofia'
+      });
+    });
+
+    // Abrir Dar Cupón desde Inicio 360°
+    fireEvent.click(screen.getByRole('button', { name: /Dar Cupón/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Busca y elige un premio desbloqueado/i)).toBeInTheDocument();
+    });
+
+    // Premio bloqueado ("Salida al parque") está deshabilitado con advertencia
+    const lockedBtn = screen.getByRole('button', { name: /Salida al parque/i });
+    expect(lockedBtn).toBeDisabled();
+    expect(screen.getByText(/Los premios bloqueados no se pueden dar como cupón/i)).toBeInTheDocument();
+
+    // Seleccionar primero un premio para todos y elegir Mateo dentro del modal
+    const modalForm = screen.getByLabelText(/Buscar premio/i).closest('form');
+    const searchInput = screen.getByLabelText(/Buscar premio/i);
+    fireEvent.change(searchInput, { target: { value: 'Consola' } });
+    fireEvent.click(within(modalForm).getByRole('button', { name: /30 mins de Consola/i }));
+    fireEvent.click(within(modalForm).getByRole('button', { name: /Mateo/i }));
+
+    // Cambiar a premio exclusivo de Sofía -> debe recalcular automáticamente a Sofía
+    fireEvent.change(searchInput, { target: { value: 'arte' } });
+    fireEvent.click(within(modalForm).getByRole('button', { name: /Clase especial de arte/i }));
+
+    await waitFor(() => {
+      expect(within(modalForm).queryByRole('button', { name: /^🦁\s*Mateo$/i })).not.toBeInTheDocument();
+      expect(within(modalForm).getByRole('button', { name: /^🦄\s*Sofía$/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(within(modalForm).getByRole('button', { name: /Confirmar y Dar Cupón/i }));
+
+    await waitFor(() => {
+      const granted = appContextValue.data.coupons.find(
+        c => c.rewardTitle === 'Clase especial de arte'
+      );
+      expect(granted).toBeDefined();
+      expect(granted.childId).toBe('child-sofia');
+    });
+
+    // En Premios, el botón superior Dar Cupón también abre el selector y el de tarjetas bloqueadas está deshabilitado
+    fireEvent.click(screen.getAllByRole('button', { name: /Premios/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Catálogo de Recompensas/i)).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /Dar cupón Salida al parque/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Dar Cupón \(buscar premio\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Busca y elige un premio desbloqueado/i)).toBeInTheDocument();
+    });
+  });
 });
