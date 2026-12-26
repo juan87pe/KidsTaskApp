@@ -20,6 +20,7 @@ Y el panel derecho muestra el resumen neto del día (puntos ganados, penalizacio
 Dado que el día "2026-08-20" (ciclo cerrado) Mateo tenía la tarea "Recoger juguetes" (+15 ⭐) con estado "missed"
 Y Mateo cuenta con un saldo actual de 50 puntos ⭐
 Cuando el padre navega en el calendario al "20 de Agosto de 2026"
+Y habilita "Habilitar Edición de Auditoría" confirmando en el modal
 Y pulsa el botón "[ ➕ Validar como Realizada Ahora (+15) ]"
 Entonces la tarea cambia su estado a "approved" y se marca "isRetroactivelyModified = true"
 Y se genera una transacción "retroactive_adjustment" por +15 puntos acreditada al ciclo activo de hoy
@@ -30,7 +31,8 @@ Y el saldo actual de Mateo se incrementa inmediatamente a 65 puntos ⭐.
 ```gherkin
 Dado que el hogar opera en modo "continuous" y en el día "2026-08-22" la tarea "Leer 20 mins" (+20 ⭐) fue aprobada por error
 Y Mateo cuenta con un saldo actual de 80 puntos ⭐
-Cuando el padre pulsa "[ 🔄 Modificar Validación / Desmarcar ]" en la vista del día 22
+Cuando el padre habilita "Habilitar Edición de Auditoría" confirmando en el modal
+Y pulsa "[ 🔄 Modificar Validación / Desmarcar ]" en la vista del día 22
 Entonces la tarea pasa a estado "missed"
 Y se emite un asiento compensatorio "retroactive_adjustment" de -20 puntos
 Y el saldo de Mateo se recalcula en 60 puntos ⭐ sin degradar su nivel alcanzado.
@@ -40,7 +42,8 @@ Y el saldo de Mateo se recalcula en 60 puntos ⭐ sin degradar su nivel alcanzad
 ```gherkin
 Dado que el día de ayer se autorizó un canje de "30 mins de Consola" (-100 ⭐) a Mateo
 Y el saldo actual de Mateo es de 20 puntos ⭐
-Cuando el padre pulsa "[ ↩️ Anular y Reembolsar Canje ]" en el panel del día anterior
+Cuando el padre habilita "Habilitar Edición de Auditoría" confirmando en el modal
+Y pulsa "[ ↩️ Anular y Reembolsar Canje ]" en el panel del día anterior
 Entonces la transacción original se marca como "isReversed = true"
 Y se crea una transacción compensatoria de tipo "refund_reversal" por +100 puntos
 Y el saldo de Mateo pasa inmediatamente a 120 puntos ⭐.
@@ -58,7 +61,8 @@ Y la interfaz no presenta botones de edición, validación ni modificación de s
 ```gherkin
 Dado que en el día "2026-08-23" Mateo tiene registrada una sanción de -10 puntos en "penaltiesList"
 Y el saldo actual de Mateo es de 150 puntos
-Cuando el padre pulsa "Anular Sanción (+10)" en la sección de sanciones de ese día
+Cuando el padre habilita "Habilitar Edición de Auditoría" confirmando en el modal
+Y pulsa "Anular Sanción (+10)" en la sección de sanciones de ese día
 Entonces la sanción se marca como "isReversed: true"
 Y se emite una transacción de tipo "retroactive_adjustment" por +10 puntos
 Y el saldo de Mateo se incrementa inmediatamente a 160 puntos
@@ -76,7 +80,8 @@ Y el botón de reembolso ya no se encuentra disponible, impidiendo acreditar pun
 ### Escenario: Reversión de bono pasado en el panel de auditoría [REQ-CAL-006] (`TASK-CAL-05`)
 ```gherkin
 Dado que en el día "2026-08-23" Mateo tiene registrado un bono de +15 puntos en "bonuses"
-Cuando el padre pulsa "Anular Bono (-15)" en la sección de bonos de ese día
+Cuando el padre habilita "Habilitar Edición de Auditoría" confirmando en el modal
+Y pulsa "Anular Bono (-15)" en la sección de bonos de ese día
 Entonces el bono se marca como "isReversed: true"
 Y se emite una transacción "retroactive_adjustment" por -15 puntos
 Y el balance neto del día se recalcula automáticamente.

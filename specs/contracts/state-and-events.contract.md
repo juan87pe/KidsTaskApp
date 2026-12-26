@@ -1,6 +1,6 @@
 # Contrato de Estados y API de Contexto (`AppContext`)
 
-> **Versión:** 2.3.0  
+> **Versión:** 2.4.0  
 > **Área:** Contratos de Interfaz, Transiciones de Estado y Métodos de `AppContext`  
 
 ---
@@ -65,8 +65,8 @@ stateDiagram-v2
 - Los cupones son **100% inmunes** a `daily_reset` y `weekly_reset`.
 
 ### Estrategia Híbrida de Confirmación y Deshacer:
-- `ConfirmActionModal`: confirmación explícita para acciones destructivas/sensibles (eliminar premio/tarea/rutina/hijo, eliminar cupón, rechazar canje, reembolsar canje, anular bono/sanción, quitar tarea programada).
-- `showToast({ message, variant, onUndo })` / `dismissToast()` (`ActionToast`, auto-cierre 6 s): retroalimentación rápida con `Deshacer` para acciones frecuentes reversibles (`approveTask`, `approveAllPendingTasks`, `rejectTask` vía `restoreTaskToRequested`, `markCouponAsUsed` vía `unmarkCouponAsUsed` y `grantCouponToChild` vía `revokeCoupon`).
+- `ConfirmActionModal`: confirmación explícita para acciones destructivas/sensibles (eliminar premio/tarea/rutina/hijo, eliminar cupón, rechazar canje, reembolsar canje, anular bono/sanción, quitar tarea programada, habilitar edición de auditoría en días pasados).
+- `showToast({ message, variant, onUndo })` / `dismissToast()` (`ActionToast`, auto-cierre 6 s): retroalimentación rápida con `Deshacer` para acciones frecuentes reversibles (`approveTask`, `approveAllPendingTasks`, `rejectTask` vía `restoreTaskToRequested`, `markCouponAsUsed` vía `unmarkCouponAsUsed`, `grantCouponToChild` vía `revokeCoupon`, `refundPastRedemption` vía `undoRefundPastRedemption` y `revertPastBonusOrPenalty` vía `undoRevertPastBonusOrPenalty`).
 
 ### Edición de Premios (`saveReward`):
 - `saveReward(rewardData)`: Solo padre (`{ ok, error? }`). Actualiza en sitio cuando recibe `id` preservando campos de bloqueo (`isLocked`, `lockUntil`, `lockDuration`, `lockReason`).

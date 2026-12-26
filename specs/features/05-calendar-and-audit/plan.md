@@ -9,11 +9,11 @@
 
 - **Modify:**
   - `src/components/Parent/ParentDashboard.jsx`: Fecha local actual alineada con `getTodayStr()` y lista compacta `"Auditoría & Calendario Histórico"` de tareas faltantes (`unreviewed` + `missed`) con salto directo al día exacto.
-  - `src/components/Calendar/ParentCalendarAudit.jsx`: Calendario mensual sincronizado con `selectedCalendarDate`, navegación de mes/año, botón `Ir a Hoy`, selector `Calendario` | `Historial de Sucesos`, mapa de calor tetracolor (🟢/🟡/🔴/⚪) + indicador `📅 prog.`, confirmaciones modales y panel de detalle para pasado (auditoría), hoy (vivo) y futuro (programación).
+  - `src/components/Calendar/ParentCalendarAudit.jsx`: Calendario mensual sincronizado con `selectedCalendarDate`, navegación de mes/año, botón `Ir a Hoy`, selector `Calendario` | `Historial de Sucesos`, mapa de calor tetracolor (🟢/🟡/🔴/⚪) + indicador `📅 prog.`, candado de seguridad (`isAuditEditUnlocked`, `Habilitar Edición de Auditoría` / `Bloquear Edición`), confirmaciones modales, toast `Deshacer` de 6 s (`ActionToast.jsx`) y panel de detalle para pasado (auditoría), hoy (vivo) y futuro (programación).
   - `src/components/Calendar/ChildEventHistory.jsx`: Línea de tiempo unificada de sucesos por niño con filtros por categoría.
   - `src/components/Parent/QuickTaskModal.jsx`: Soporte opcional `targetDate` y reinicio de formulario para preprogramar tareas en fechas futuras.
   - `src/components/Kid/KidCalendarAchievements.jsx`: Calendario infantil de logros en modo solo lectura.
-  - `src/context/AppContext.jsx`: `selectedCalendarDate` / `setSelectedCalendarDate`, `getMissingPastTasks()`, `modifyPastTaskValidation(childId, dateStr, taskId)`, `refundRedemption(redemptionId, childId, dateStr)`, `revertPastBonusOrPenalty(childId, dateStr, entryId, kind)`, `scheduleTaskForDate(childId, dateStr, taskData)`, `removeScheduledTask(scheduledTaskId)`, `getTodayStr()` y materialización de `scheduledTasks` en `executeDailyReset`.
+  - `src/context/AppContext.jsx`: `selectedCalendarDate` / `setSelectedCalendarDate`, `getMissingPastTasks()`, `modifyPastTaskValidation(dateStr, childId, taskId)`, `refundPastRedemption(dateStr, childId, redemptionId)`, `undoRefundPastRedemption(...)`, `refundRedemption(redemptionId, childId, dateStr)`, `revertPastBonusOrPenalty(dateStr, childId, itemId, itemType)`, `undoRevertPastBonusOrPenalty(...)`, `scheduleTaskForDate(childId, dateStr, taskData)`, `removeScheduledTask(scheduledTaskId)`, `getTodayStr()` y materialización de `scheduledTasks` en `executeDailyReset`.
   - `src/test/features/05-calendar-and-audit.test.jsx`.
 
 ---
