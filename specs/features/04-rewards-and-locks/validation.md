@@ -146,3 +146,39 @@ Entonces se abre "QuickPointsModal" en modo "Otorgar Bono Rápido"
 Cuando cierra y pulsa "Sanción (puntos)"
 Entonces se abre "QuickPointsModal" en modo "Aplicar Sanción de Puntos".
 ```
+
+### Escenario: Toast Deshacer al Revertir cupón utilizado (preservando usedAt/usedBy) [REQ-REW-009]
+```gherkin
+Dado que existe un cupón utilizado en la Cartera de Cupones
+Cuando el padre pulsa "Revertir"
+Entonces el cupón vuelve directamente a "active" (sin modal) y se muestra un toast con "Deshacer"
+Cuando pulsa "Deshacer"
+Entonces el cupón regresa a "used" conservando su "usedAt" y "usedBy" originales.
+```
+
+### Escenario: Toast Deshacer al Eliminar cupón (con y sin reembolso) respetando el ledger append-only [REQ-REW-009]
+```gherkin
+Dado que existe un cupón activo en la Cartera de Cupones
+Cuando el padre pulsa "Eliminar Cupón" y elige "Eliminar sin reembolsar" en el modal de confirmación
+Entonces el cupón pasa a "revoked" sin alterar el ledger y aparece un toast con "Deshacer"
+Cuando pulsa "Deshacer"
+Entonces el cupón vuelve a "active".
+
+Dado que existe un cupón activo con "pointsSpent: 80" en la Cartera de Cupones
+Cuando el padre pulsa "Eliminar Cupón" y elige "Eliminar y devolver +80 pts" en el modal de confirmación
+Entonces el cupón pasa a "revoked", se emite "refund_reversal" (+80 pts) y aparece un toast con "Deshacer"
+Cuando pulsa "Deshacer"
+Entonces el cupón vuelve a "active" con "refundedPoints: 0"
+Y la transacción "refund_reversal" queda marcada como "isReversed: true" emitiéndose un contra-asiento "retroactive_adjustment" de -80 pts sin borrar registros del ledger.
+```
+
+### Escenario: Mis Cupones Ganados infantil con utilizados/eliminados del día y selector de fecha histórico [REQ-REW-009] [REQ-CAL-007]
+```gherkin
+Dado que Mateo tiene un cupón activo ganado ayer, un cupón utilizado hoy y un cupón eliminado hoy por los papás
+Cuando Mateo abre "Premios" en Modo Niños (fecha por defecto: hoy)
+Entonces "Mis Cupones Ganados" muestra los tres en modo solo lectura con etiquetas claras (Activo, Utilizado hoy y Eliminado por papás)
+Y se muestra una nota que diferencia esta cartera de cupones de "Mi Calendario de Logros" (tareas y estrellas).
+Cuando Mateo cambia la fecha al día anterior usando las flechas o el selector de fecha
+Entonces ve los cupones ganados, utilizados o eliminados en esa fecha sin duplicados y con un botón "Hoy" para volver al día actual
+Y no puede navegar a fechas futuras ni modificar ningún cupón.
+```

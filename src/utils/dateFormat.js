@@ -37,3 +37,15 @@ export function getLocalDateFromIso(isoStr) {
   if (Number.isNaN(dt.getTime())) return '';
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
+
+/**
+ * Desplaza una fecha local 'YYYY-MM-DD' en `deltaDays` días sin desfases UTC.
+ */
+export function shiftDateStr(dateStr, deltaDays) {
+  if (!dateStr || typeof dateStr !== 'string') return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return dateStr;
+  const [, y, m, d] = match;
+  const dt = new Date(Number(y), Number(m) - 1, Number(d) + deltaDays);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}

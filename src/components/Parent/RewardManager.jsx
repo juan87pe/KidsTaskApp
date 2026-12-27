@@ -16,6 +16,7 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
     markCouponAsUsed,
     unmarkCouponAsUsed,
     revokeCoupon,
+    restoreRevokedCoupon,
     showToast
   } = useApp();
 
@@ -76,7 +77,11 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
     if (res?.ok) {
       showToast?.({
         message: `Cupón "${coupon.rewardTitle}" devuelto a activo.`,
-        variant: 'info'
+        variant: 'info',
+        onUndo: () => markCouponAsUsed(coupon.id, {
+          usedAt: res.previousUsedAt,
+          usedBy: res.previousUsedBy
+        })
       });
     }
   };
@@ -90,7 +95,9 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
         message: res.refundedPoints > 0
           ? `Cupón "${coupon.rewardTitle}" eliminado (+${res.refundedPoints} pts devueltos hoy).`
           : `Cupón "${coupon.rewardTitle}" eliminado sin reembolso.`,
-        variant: 'warning'
+        variant: 'warning',
+        durationMs: 7000,
+        onUndo: () => restoreRevokedCoupon(coupon.id, res.refundTxId)
       });
     }
     setConfirmRevokeCoupon(null);

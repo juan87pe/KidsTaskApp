@@ -1,15 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Gift, Lock, Star, Clock, Ticket, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Gift, Lock, Star, Clock, Ticket, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { ConfirmActionModal } from '../Common/ConfirmActionModal';
-import { formatDateDisplay } from '../../utils/dateFormat';
+import { formatDateDisplay, getLocalDateFromIso, shiftDateStr } from '../../utils/dateFormat';
 
 export const KidRewardStore = () => {
   const {
     data,
     activeChild,
+    getTodayStr,
     getReservedPointsForChild,
     getAvailablePointsForChild,
     getPendingMandatoryTasks,
@@ -17,8 +18,13 @@ export const KidRewardStore = () => {
     requestRewardRedemption
   } = useApp();
 
+  const todayStr = getTodayStr ? getTodayStr() : getLocalDateFromIso(new Date().toISOString());
+
   const [storeFeedback, setStoreFeedback] = useState('');
   const [confirmReward, setConfirmReward] = useState(null);
+  const [selectedCouponDate, setSelectedCouponDate] = useState(todayStr);
+
+  const isViewingToday = selectedCouponDate === todayStr;
 
   const myRewards = data.rewards.filter(r =>
     r.availableFor === 'all' || r.availableFor === activeChild.id
@@ -31,7 +37,124 @@ export const KidRewardStore = () => {
   const hasPendingMandatory = pendingMandatory.length > 0;
 
   const myCoupons = (data.coupons || []).filter(c => c.childId === activeChild.id);
-  const myActiveCoupons = myCoupons.filter(c => c.status === 'active');
+
+  const handleCouponDateChange = (nextDate) => {
+    if (!nextDate) return;
+    if (nextDate > todayStr) {
+      setSelectedCouponDate(todayStr);
+      return;
+    }
+    setSelectedCouponDate(nextDate);
+  };
+
+  const couponEntries = useMemo(() => {
+    const entries = [];
+    for (const c of myCoupons) {
+      const issuedDate = c.issuedDate || getLocalDateFromIso(c.issuedAt);
+      const usedDate = c.status === 'used' ? getLocalDateFromIso(c.usedAt) : '';
+      const revokedDate = c.status === 'revoked' ? getLocalDateFromIso(c.revokedAt) : '';
+      const refundNote = c.refundedPoints > 0 ? ` • Te devolvieron +${c.refundedPoints} pts` : '';
+
+      if (isViewingToday) {
+        if (c.status === 'active') {
+          entries.push({
+            coupon: c,
+            order: 1,
+            tone: 'active',
+            badge: 'Activo',
+            detail: `Ganado el ${formatDateDisplay(issuedDate)}${c.lockedUntil ? ' • Disponible al terminar bloqueo' : ' • Listo para disfrutar'}`
+          });
+        } else if (usedDate === todayStr) {
+          entries.push({
+            coupon: c,
+            order: 2,
+            tone: 'used',
+            badge: '✔️ Usado hoy',
+            detail: `Ganado el ${formatDateDisplay(issuedDate)} • Utilizado hoy`
+          });
+        } else if (revokedDate === todayStr) {
+          entries.push({
+            coupon: c,
+            order: 3,
+            tone: 'revoked',
+            badge: 'Eliminado',
+            detail: `Eliminado por papás${refundNote}`
+          });
+        }
+      } else {
+        const earnedOnDay = issuedDate === selectedCouponDate;
+        const usedOnDay = usedDate === selectedCouponDate;
+        const revokedOnDay = revokedDate === selectedCouponDate;
+
+        if (!earnedOnDay && !usedOnDay && !revokedOnDay) continue;
+
+        if (usedOnDay && earnedOnDay) {
+          entries.push({
+            coupon: c,
+            order: 2,
+            tone: 'used',
+            badge: '✔️ Usado',
+            detail: 'Ganado y usado este día'
+          });
+        } else if (revokedOnDay && earnedOnDay) {
+          entries.push({
+            coupon: c,
+            order: 3,
+            tone: 'revoked',
+            badge: 'Eliminado',
+            detail: `Ganado y eliminado por papás este día${refundNote}`
+          });
+        } else if (usedOnDay) {
+          entries.push({
+            coupon: c,
+            order: 2,
+            tone: 'used',
+            badge: '✔️ Usado',
+            detail: `Usado este día • Ganado el ${formatDateDisplay(issuedDate)}`
+          });
+        } else if (revokedOnDay) {
+          entries.push({
+            coupon: c,
+            order: 3,
+            tone: 'revoked',
+            badge: 'Eliminado',
+            detail: `Eliminado por papás este día${refundNote}`
+          });
+        } else if (earnedOnDay) {
+          if (c.status === 'active') {
+            entries.push({
+              coupon: c,
+              order: 1,
+              tone: 'active',
+              badge: 'Activo',
+              detail: 'Ganado este día • Sigue activo'
+            });
+          } else if (c.status === 'used') {
+            entries.push({
+              coupon: c,
+              order: 2,
+              tone: 'used',
+              badge: 'Usado después',
+              detail: `Ganado este día • Usado el ${formatDateDisplay(usedDate)}`
+            });
+          } else {
+            entries.push({
+              coupon: c,
+              order: 3,
+              tone: 'revoked',
+              badge: 'Eliminado',
+              detail: `Ganado este día • Eliminado por papás${refundNote}`
+            });
+          }
+        }
+      }
+    }
+    return entries.sort((a, b) => a.order - b.order);
+  }, [myCoupons, isViewingToday, selectedCouponDate, todayStr]);
+
+  const activeCount = myCoupons.filter(c => c.status === 'active').length;
+  const usedOnSelectedCount = couponEntries.filter(e => e.tone === 'used').length;
+  const revokedOnSelectedCount = couponEntries.filter(e => e.tone === 'revoked').length;
 
   const handleRequestRedemption = (rewardId) => {
     setStoreFeedback('');
@@ -115,38 +238,128 @@ export const KidRewardStore = () => {
         </div>
       )}
 
-      {/* Mis Cupones Ganados (Solo Lectura - Inmunes al Reset) */}
-      <GlassCard className="p-4 border-2 border-purple-200 bg-purple-50/40 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="font-extrabold text-sm text-[#1E3A5F] flex items-center gap-1.5">
-            <Ticket size={16} className="text-purple-600" />
-            <span>🎟️ Mis Cupones Ganados ({myActiveCoupons.length})</span>
-          </h3>
-          <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
-            No caducan con el corte
-          </span>
+      {/* Mis Cupones Ganados (Solo Lectura - Cartera con Selector de Fecha, distinta de Mi Calendario de Logros) */}
+      <GlassCard className="p-4 border-2 border-purple-200 bg-purple-50/40 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="font-extrabold text-sm text-[#1E3A5F] flex items-center gap-1.5">
+              <Ticket size={16} className="text-purple-600" />
+              <span>🎟️ Mis Cupones Ganados ({isViewingToday ? activeCount : couponEntries.length})</span>
+            </h3>
+            <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
+              Cartera de premios ganados, usados y eliminados. Las tareas y estrellas diarias están en <strong>Logros</strong>.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
+              {activeCount} {activeCount === 1 ? 'activo' : 'activos'}
+            </span>
+            {usedOnSelectedCount > 0 && (
+              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                {usedOnSelectedCount} {usedOnSelectedCount === 1 ? 'usado' : 'usados'}{isViewingToday ? ' hoy' : ''}
+              </span>
+            )}
+            {revokedOnSelectedCount > 0 && (
+              <span className="text-[10px] font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full">
+                {revokedOnSelectedCount} {revokedOnSelectedCount === 1 ? 'eliminado' : 'eliminados'}
+              </span>
+            )}
+          </div>
         </div>
 
-        {myActiveCoupons.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            Cuando tus papás aprueben un canje o cierre el día, tus cupones aparecerán aquí para usarlos cuando quieras.
+        {/* Selector de fecha para ver cupones de hoy o días anteriores */}
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-squircle-sm bg-white/90 border border-purple-200">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => handleCouponDateChange(shiftDateStr(selectedCouponDate, -1))}
+              aria-label="Día anterior"
+              className="p-1.5 rounded-squircle-sm bg-purple-50 border border-purple-200 text-purple-800 hover:bg-purple-100 transition"
+            >
+              <ChevronLeft size={14} />
+            </button>
+
+            <label className="flex items-center gap-1 px-2 py-1 rounded-squircle-sm bg-purple-50/70 border border-purple-200 text-[11px] font-bold text-[#1E3A5F]">
+              <Calendar size={12} className="text-purple-600 shrink-0" />
+              <input
+                type="date"
+                aria-label="Fecha de mis cupones"
+                value={selectedCouponDate}
+                max={todayStr}
+                onChange={(e) => handleCouponDateChange(e.target.value)}
+                className="bg-transparent text-[11px] font-bold text-[#1E3A5F] outline-none cursor-pointer"
+              />
+            </label>
+
+            <button
+              type="button"
+              disabled={isViewingToday}
+              onClick={() => handleCouponDateChange(shiftDateStr(selectedCouponDate, 1))}
+              aria-label="Día siguiente"
+              className={`p-1.5 rounded-squircle-sm border transition ${
+                isViewingToday
+                  ? 'bg-slate-100 border-slate-200 text-slate-300 cursor-not-allowed'
+                  : 'bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100'
+              }`}
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          {!isViewingToday ? (
+            <button
+              type="button"
+              onClick={() => setSelectedCouponDate(todayStr)}
+              className="px-2.5 py-1 rounded-squircle-sm bg-purple-600 text-white text-[10px] font-extrabold hover:bg-purple-700 transition"
+            >
+              Hoy
+            </button>
+          ) : (
+            <span className="text-[10px] font-bold text-purple-700 px-1">
+              No caducan con el corte
+            </span>
+          )}
+        </div>
+
+        {couponEntries.length === 0 ? (
+          <p className="text-xs text-slate-500 py-1">
+            {isViewingToday
+              ? 'Cuando tus papás aprueben un canje o cierre el día, tus cupones aparecerán aquí para usarlos cuando quieras.'
+              : `No se ganaron, usaron ni eliminaron cupones el ${formatDateDisplay(selectedCouponDate)}.`}
           </p>
         ) : (
-          <div className="space-y-2">
-            {myActiveCoupons.map(c => (
-              <div key={c.id} className="p-2.5 rounded-squircle-sm bg-white border border-purple-200 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-xl">{c.iconSvg || '🎟️'}</span>
-                  <div>
-                    <p className="font-bold text-xs text-[#1E3A5F]">{c.rewardTitle}</p>
-                    <p className="text-[10px] text-slate-500">
-                      Ganado el {formatDateDisplay(c.issuedDate)}
-                      {c.lockedUntil ? ` • Disponible al terminar bloqueo` : ' • Listo para disfrutar'}
+          <div className="space-y-1.5">
+            {couponEntries.map(({ coupon: c, tone, badge, detail }) => (
+              <div
+                key={c.id}
+                data-testid={`kid-coupon-card-${c.id}`}
+                className={`p-2.5 rounded-squircle-sm border flex items-center justify-between gap-2 ${
+                  tone === 'used'
+                    ? 'bg-emerald-50/90 border-emerald-300'
+                    : tone === 'revoked'
+                    ? 'bg-rose-50/75 border-rose-200'
+                    : 'bg-white border-purple-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xl shrink-0">{c.iconSvg || '🎟️'}</span>
+                  <div className="min-w-0">
+                    <p className={`font-bold text-xs truncate ${tone === 'revoked' ? 'text-rose-800 line-through' : 'text-[#1E3A5F]'}`}>
+                      {c.rewardTitle}
+                    </p>
+                    <p className="text-[10px] text-slate-500 leading-snug">
+                      {detail}
                     </p>
                   </div>
                 </div>
-                <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                  Activo
+                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+                  tone === 'used'
+                    ? 'text-emerald-900 bg-emerald-200'
+                    : tone === 'revoked'
+                    ? 'text-rose-800 bg-rose-200'
+                    : 'text-emerald-700 bg-emerald-100'
+                }`}>
+                  {badge}
                 </span>
               </div>
             ))}

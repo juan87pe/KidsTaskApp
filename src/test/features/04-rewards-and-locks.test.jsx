@@ -995,4 +995,251 @@ describe('Feature 04: Premios, Costos y Bloqueos Temporales (BDD Scenarios)', ()
       expect(screen.getByText(/Busca y elige un premio desbloqueado/i)).toBeInTheDocument();
     });
   });
+
+  it('Escenario 16: Toast Deshacer al Revertir (preservando usedAt/usedBy) y al Eliminar cupón con reembolso append-only [REQ-REW-009]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    const { getLocalDateFromIso } = await import('../../utils/dateFormat');
+    const nowIso = new Date().toISOString();
+    const todayStr = getLocalDateFromIso(nowIso);
+    const originalUsedAt = new Date(Date.now() - 3600 * 1000).toISOString();
+
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      coupons: [
+        {
+          id: 'cpn-used-undo',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-2',
+          rewardTitle: 'Postre ya usado',
+          iconSvg: '🍦',
+          origin: 'parent_gift',
+          pointsSpent: 0,
+          status: 'used',
+          issuedAt: originalUsedAt,
+          issuedDate: todayStr,
+          issuedBy: 'Papá (Juan)',
+          usedAt: originalUsedAt,
+          usedBy: 'Mamá (Ana)'
+        },
+        {
+          id: 'cpn-del-undo',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-1',
+          rewardTitle: 'Consola pagada',
+          iconSvg: '🎮',
+          origin: 'redemption',
+          pointsSpent: 50,
+          status: 'active',
+          issuedAt: nowIso,
+          issuedDate: todayStr,
+          issuedBy: 'Papá (Juan)'
+        }
+      ]
+    }));
+
+    let appContextValue;
+    const TestInspector = () => {
+      appContextValue = useApp();
+      return null;
+    };
+
+    render(
+      <AppProvider>
+        <TestInspector />
+        <App />
+      </AppProvider>
+    );
+
+    await unlockParentMode('rewards');
+    const initialPoints = appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints;
+
+    // 1. Revertir sin modal -> toast Deshacer restaura usedAt y usedBy originales
+    const usedCard = screen.getByTestId('coupon-card-cpn-used-undo');
+    fireEvent.click(within(usedCard).getByRole('button', { name: /Revertir/i }));
+
+    await waitFor(() => {
+      expect(appContextValue.data.coupons.find(c => c.id === 'cpn-used-undo').status).toBe('active');
+      expect(screen.getByRole('button', { name: /Deshacer/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Deshacer/i }));
+
+    await waitFor(() => {
+      const restored = appContextValue.data.coupons.find(c => c.id === 'cpn-used-undo');
+      expect(restored.status).toBe('used');
+      expect(restored.usedAt).toBe(originalUsedAt);
+      expect(restored.usedBy).toBe('Mamá (Ana)');
+    });
+
+    // 2. Eliminar cupón con reembolso -> toast Deshacer restaura cupón y deja ledger append-only
+    const paidCard = screen.getByTestId('coupon-card-cpn-del-undo');
+    fireEvent.click(within(paidCard).getByRole('button', { name: /Eliminar Cupón/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Eliminar y devolver \+50 pts/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Eliminar y devolver \+50 pts/i }));
+
+    await waitFor(() => {
+      expect(appContextValue.data.coupons.find(c => c.id === 'cpn-del-undo').status).toBe('revoked');
+      expect(appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints).toBe(initialPoints + 50);
+      expect(screen.getByRole('button', { name: /Deshacer/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Deshacer/i }));
+
+    await waitFor(() => {
+      const restoredPaid = appContextValue.data.coupons.find(c => c.id === 'cpn-del-undo');
+      expect(restoredPaid.status).toBe('active');
+      expect(restoredPaid.refundedPoints).toBe(0);
+      expect(appContextValue.data.children.find(c => c.id === 'child-mateo').currentPoints).toBe(initialPoints);
+
+      const refundTx = appContextValue.data.transactions.find(
+        t => t.type === 'refund_reversal' && t.sourceRefId === 'cpn-del-undo'
+      );
+      expect(refundTx).toBeDefined();
+      expect(refundTx.isReversed).toBe(true);
+
+      const undoTx = appContextValue.data.transactions.find(
+        t => t.type === 'retroactive_adjustment' && t.sourceRefId === refundTx.id && t.points === -50
+      );
+      expect(undoTx).toBeDefined();
+    });
+  });
+
+  it('Escenario 17: Modo Niños Mis Cupones Ganados muestra activos + usados/eliminados de hoy y selector de fecha histórico [REQ-REW-009] [REQ-CAL-007]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    const { getLocalDateFromIso, shiftDateStr } = await import('../../utils/dateFormat');
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const todayStr = getLocalDateFromIso(nowIso);
+    const yesterdayStr = shiftDateStr(todayStr, -1);
+    const [yy, ym, yd] = yesterdayStr.split('-').map(Number);
+    const yesterdayIso = new Date(yy, ym - 1, yd, 14, 0, 0).toISOString();
+
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      coupons: [
+        {
+          id: 'cpn-kid-active-old',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-1',
+          rewardTitle: 'Cupón activo de ayer',
+          iconSvg: '🎮',
+          origin: 'parent_gift',
+          pointsSpent: 0,
+          status: 'active',
+          issuedAt: yesterdayIso,
+          issuedDate: yesterdayStr,
+          issuedBy: 'Papá (Juan)'
+        },
+        {
+          id: 'cpn-kid-used-today',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-2',
+          rewardTitle: 'Helado disfrutado hoy',
+          iconSvg: '🍦',
+          origin: 'parent_gift',
+          pointsSpent: 0,
+          status: 'used',
+          issuedAt: nowIso,
+          issuedDate: todayStr,
+          issuedBy: 'Papá (Juan)',
+          usedAt: nowIso,
+          usedBy: 'Papá (Juan)'
+        },
+        {
+          id: 'cpn-kid-revoked-today',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-2',
+          rewardTitle: 'Premio eliminado hoy',
+          iconSvg: '🎟️',
+          origin: 'redemption',
+          pointsSpent: 40,
+          refundedPoints: 40,
+          status: 'revoked',
+          issuedAt: nowIso,
+          issuedDate: todayStr,
+          issuedBy: 'Papá (Juan)',
+          revokedAt: nowIso,
+          revokedBy: 'Papá (Juan)'
+        },
+        {
+          id: 'cpn-kid-used-yesterday',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          rewardId: 'rew-2',
+          rewardTitle: 'Cupón ganado y usado ayer',
+          iconSvg: '🍿',
+          origin: 'parent_gift',
+          pointsSpent: 0,
+          status: 'used',
+          issuedAt: yesterdayIso,
+          issuedDate: yesterdayStr,
+          issuedBy: 'Papá (Juan)',
+          usedAt: yesterdayIso,
+          usedBy: 'Mamá (Ana)'
+        }
+      ]
+    }));
+
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>
+    );
+
+    fireEvent.click(screen.getByText('Mateo'));
+    await waitFor(() => {
+      expect(screen.getByText(/¡Hola,\s*Mateo!/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Premios 🎁/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Mis Cupones Ganados/i)).toBeInTheDocument();
+    });
+
+    // Diferenciación explícita con Logros
+    expect(screen.getByText(/Las tareas y estrellas diarias están en/i)).toBeInTheDocument();
+
+    // En HOY se muestran: activo ganado ayer + usado hoy + eliminado hoy (NO el usado ayer)
+    expect(screen.getByTestId('kid-coupon-card-cpn-kid-active-old')).toBeInTheDocument();
+    expect(screen.getByTestId('kid-coupon-card-cpn-kid-used-today')).toBeInTheDocument();
+    const revokedCard = screen.getByTestId('kid-coupon-card-cpn-kid-revoked-today');
+    expect(revokedCard).toBeInTheDocument();
+    expect(within(revokedCard).getByText(/Eliminado por papás/i)).toBeInTheDocument();
+    expect(within(revokedCard).getByText(/\+40 pts/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('kid-coupon-card-cpn-kid-used-yesterday')).not.toBeInTheDocument();
+
+    // Día siguiente está deshabilitado cuando se ve HOY
+    expect(screen.getByRole('button', { name: /Día siguiente/i })).toBeDisabled();
+
+    // Navegar al día anterior
+    fireEvent.click(screen.getByRole('button', { name: /Día anterior/i }));
+
+    await waitFor(() => {
+      // Botón Hoy aparece y muestra sin duplicados los cupones de ayer
+      expect(screen.getByRole('button', { name: /^Hoy$/i })).toBeInTheDocument();
+      const oldActiveCard = screen.getByTestId('kid-coupon-card-cpn-kid-active-old');
+      expect(within(oldActiveCard).getByText(/Ganado este día • Sigue activo/i)).toBeInTheDocument();
+      const usedYestCard = screen.getByTestId('kid-coupon-card-cpn-kid-used-yesterday');
+      expect(within(usedYestCard).getByText(/Ganado y usado este día/i)).toBeInTheDocument();
+      expect(screen.queryByTestId('kid-coupon-card-cpn-kid-used-today')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('kid-coupon-card-cpn-kid-revoked-today')).not.toBeInTheDocument();
+    });
+
+    // Solo una tarjeta para "cpn-kid-used-yesterday" (sin duplicado)
+    expect(screen.getAllByTestId('kid-coupon-card-cpn-kid-used-yesterday')).toHaveLength(1);
+
+    // Volver a HOY con el botón rápido
+    fireEvent.click(screen.getByRole('button', { name: /^Hoy$/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('kid-coupon-card-cpn-kid-used-today')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Día siguiente/i })).toBeDisabled();
+    });
+  });
 });

@@ -186,7 +186,46 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     ).not.toBeInTheDocument();
   });
 
-  it('Escenario 4: Modo solo lectura en calendario del niño [REQ-CAL-007]', async () => {
+  it('Escenario 4: Modo solo lectura en calendario del niño (Hoy por defecto, Ver mes desplegable y sin bloque de premios) [REQ-CAL-007]', async () => {
+    const { INITIAL_DATA } = await import('../../data/initialData');
+    const { getLocalDateFromIso, shiftDateStr, formatDateDisplay } = await import('../../utils/dateFormat');
+    const todayStr = getLocalDateFromIso(new Date().toISOString());
+    const yesterdayStr = shiftDateStr(todayStr, -1);
+
+    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
+      ...INITIAL_DATA,
+      lastResetDate: todayStr,
+      todayAssignments: [
+        {
+          id: 'assign-kid-today-1',
+          familyId: 'fam-rodriguez',
+          childId: 'child-mateo',
+          title: 'Ordenar mi mochila hoy',
+          points: 20,
+          orderIndex: 1,
+          status: 'approved',
+          date: todayStr,
+          approvalMode: 'kid_request'
+        }
+      ],
+      calendarHistory: {
+        ...INITIAL_DATA.calendarHistory,
+        [yesterdayStr]: {
+          'child-mateo': {
+            status: 'full',
+            netPoints: 30,
+            penalties: 0,
+            tasks: [
+              { id: 't-yest-1', title: 'Lectura de ayer', points: 30, status: 'approved' }
+            ],
+            redemptions: [
+              { id: 'red-yest-1', rewardTitle: 'Helado de chocolate', pointsCost: 20, redeemedAt: '18:00' }
+            ]
+          }
+        }
+      }
+    }));
+
     render(
       <AppProvider>
         <App />
@@ -205,12 +244,36 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     const achievementsTab = screen.getByRole('button', { name: /Logros/i });
     fireEvent.click(achievementsTab);
 
-    // Entonces visualiza su "Calendario de Logros" con estrellas y puntos ganados
+    // Entonces abre por defecto en HOY mostrando las tareas vivas del día actual
     await waitFor(() => {
       expect(screen.getByText('Mi Calendario de Logros')).toBeInTheDocument();
-      expect(screen.getByText(/Registro del Día/i)).toBeInTheDocument();
-      expect(screen.getByText(/Tareas realizadas este día/i)).toBeInTheDocument();
+      expect(screen.getByText(/Registro del Día • Hoy/i)).toBeInTheDocument();
+      expect(screen.getByText('Ordenar mi mochila hoy')).toBeInTheDocument();
+      expect(screen.getByText(/\+20 Ganados/i)).toBeInTheDocument();
     });
+
+    // El calendario mensual aparece colapsado por defecto y Día siguiente está deshabilitado
+    const toggleMonthBtn = screen.getByRole('button', { name: /Ver mes/i });
+    expect(toggleMonthBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /Día siguiente/i })).toBeDisabled();
+
+    // Al pulsar "Ver mes" se despliega el mes real (no hardcodeado) con mini-leyenda
+    fireEvent.click(toggleMonthBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Ocultar mes/i })).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByText(/⭐ Completo/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Mes siguiente/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: formatDateDisplay(yesterdayStr) })).toBeInTheDocument();
+    });
+
+    // Navegar al día anterior desde el calendario mensual muestra sus tareas y oculta "Premios disfrutados"
+    fireEvent.click(screen.getByRole('button', { name: formatDateDisplay(yesterdayStr) }));
+    await waitFor(() => {
+      expect(screen.getByText('Lectura de ayer')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Hoy$/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Premios disfrutados/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Helado de chocolate')).not.toBeInTheDocument();
 
     // Y la interfaz no presenta botones para validar, revocar o alterar saldos
     expect(
@@ -222,6 +285,12 @@ describe('Feature 05: Calendario Histórico, Auditoría y Correcciones Retroacti
     expect(
       screen.queryByRole('button', { name: /Anular y Reembolsar/i })
     ).not.toBeInTheDocument();
+
+    // Volver a HOY con el botón rápido
+    fireEvent.click(screen.getByRole('button', { name: /^Hoy$/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Ordenar mi mochila hoy')).toBeInTheDocument();
+    });
   });
 
   it('Escenario 5: Conmutación de niños y navegación de mapa de calor [REQ-CAL-001] [REQ-CAL-002]', async () => {

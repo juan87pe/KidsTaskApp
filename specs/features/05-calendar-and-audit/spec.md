@@ -47,8 +47,10 @@
   3. Recalcular automáticamente el balance neto diario (`netPoints`) y el color del mapa de calor de esa fecha.
   4. Mostrar un **toast `Deshacer` de 6 segundos** que permita revertir dicha anulación de forma auditable mediante asiento compensatorio en el ledger.
 
-### [REQ-CAL-007] Calendario Infantil Gamificado (Solo Lectura)
-- **Universal:** La vista de calendario del niño (`KidCalendarAchievements`) deberá mostrar insignias de estrellas doradas y tarjetas de logros alcanzados en modo de **estricta solo lectura**, sin permitir modificaciones de datos ni saldos.
+### [REQ-CAL-007] Calendario Infantil Gamificado (Solo Lectura, Hoy por Defecto y Mes Desplegable)
+- **Universal:** La vista de calendario del niño (`KidCalendarAchievements`) deberá mantenerse en **estricta solo lectura** (sin botones de edición ni modificación de saldos) y **separada al 100% de la sección `Premios`** (no debe listar cupones ni `redemptions`).
+- **Universal:** Deberá abrir por defecto en la **fecha actual (`hoy`)** mostrando las tareas vivas de `todayAssignments` (aprobadas, en revisión, pendientes o revocadas) y los puntos ganados hoy (tareas aprobadas + bonos no anulados del día, sin restar sanciones); para fechas pasadas (`< hoy`) deberá leer `calendarHistory[dateStr][childId]`.
+- **Universal:** La tarjeta **`Registro del Día`** deberá integrar una barra compacta de fecha (flechas día anterior/siguiente, `<input type="date" max={todayStr}>` y botón rápido **`Hoy`** al ver fechas pasadas) junto con un botón desplegable **`Ver mes ▾` / `Ocultar mes ▴`** (colapsado por defecto) que muestre un calendario mensual real (sin meses ni etiquetas hardcodeadas), navegación mensual hasta el mes actual, estados 🟢 completo / 🟡 parcial / 🔴 omitido o incompleto / ⚪ sin registro y mini-leyenda.
 
 ### [REQ-CAL-008] Separación Estructural de Sanciones y Tareas en Historial
 - **Universal:** Las sanciones no deberán catalogarse como tareas con puntos negativos dentro del array `tasks` del historial, sino como elementos independientes en `penaltiesList` (y totalizador `penalties`), garantizando que no se presenten controles ambiguos de validación sobre penalizaciones familiares.

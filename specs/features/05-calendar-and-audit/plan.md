@@ -9,12 +9,12 @@
 
 - **Modify:**
   - `src/App.jsx`: Botón `Settings` (`Ajustes del Hogar`) movido al encabezado azul superior alineado a `max-w-2xl` con el mismo padding horizontal que `<main>`.
-  - `src/utils/dateFormat.js`: Utilidad compartida `formatDateDisplay` (`DD-MM-AAAA`) y `getLocalDateFromIso` para visualización uniforme en hora local.
+  - `src/utils/dateFormat.js`: Utilidades compartidas `formatDateDisplay` (`DD-MM-AAAA`), `getLocalDateFromIso` y `shiftDateStr` para visualización y navegación uniforme en hora local.
   - `src/components/Parent/ParentDashboard.jsx`: Fecha local actual (`DD-MM-AAAA`), widget `Cupones Activos` debajo de `Restricciones` (máximo 5 + `"y N más..."` y botón `Gestionar`) y lista compacta `"Auditoría & Calendario Histórico"` de tareas faltantes (`unreviewed` + `missed`).
   - `src/components/Calendar/ParentCalendarAudit.jsx`: Apertura en `Hoy` por defecto, barra compacta (`‹` `<input type="date">` `›` + `Hoy` + `Ver mes ▾` colapsado por defecto), pestaña `<Fecha seleccionada / Hoy>` | `Historial de Sucesos`, candado de seguridad (`isAuditEditUnlocked`), confirmaciones modales y toast `Deshacer` de 6 s (`ActionToast.jsx`).
   - `src/components/Calendar/ChildEventHistory.jsx`: Línea de tiempo filtrada estrictamente a la fecha seleccionada en hora local con filtros por categoría.
   - `src/components/Parent/QuickTaskModal.jsx`: Soporte opcional `targetDate` y reinicio de formulario para preprogramar tareas en fechas futuras.
-  - `src/components/Kid/KidCalendarAchievements.jsx`: Calendario infantil de logros en modo solo lectura.
+  - `src/components/Kid/KidCalendarAchievements.jsx`: Calendario infantil de logros en solo lectura, apertura en `Hoy` por defecto (leyendo `todayAssignments`), barra compacta de fecha (`◀`, `<input type="date" max={todayStr}>`, `▶`, `Hoy`), calendario mensual real desplegable (`Ver mes ▾` / `Ocultar mes ▴`, colapsado por defecto), sin bloque `"Premios disfrutados"` (`redemptions`) y `pb-32`.
   - `src/context/AppContext.jsx`: `selectedCalendarDate` / `setSelectedCalendarDate`, `getMissingPastTasks()`, `modifyPastTaskValidation(dateStr, childId, taskId)`, `refundPastRedemption(dateStr, childId, redemptionId)`, `undoRefundPastRedemption(...)`, `refundRedemption(redemptionId, childId, dateStr)`, `revertPastBonusOrPenalty(dateStr, childId, itemId, itemType)`, `undoRevertPastBonusOrPenalty(...)`, `scheduleTaskForDate(childId, dateStr, taskData)`, `removeScheduledTask(scheduledTaskId)`, `getTodayStr()` y materialización de `scheduledTasks` en `executeDailyReset`.
   - `src/test/features/05-calendar-and-audit.test.jsx`.
 
@@ -33,9 +33,10 @@
 - [x] `TASK-CAL-09`: Sincronizar `ParentCalendarAudit.jsx` con `selectedCalendarDate` (hijo, mes, año y día), añadir fecha local actual en `ParentDashboard.jsx` y reemplazar el texto extenso de `"Auditoría & Calendario Histórico"` por la lista compacta de tareas `unreviewed` y `missed` de días anteriores con salto directo al día. (`[REQ-CAL-011]`)
 - [x] `TASK-CAL-10`: Añadir candado de seguridad (`Habilitar Edición de Auditoría` con confirmación en `ConfirmActionModal`, deshabilitando botones de modificación/reembolso por defecto y re-bloqueando al cambiar fecha/hijo/pestaña) y toast `Deshacer` de 6 s tras reembolsar canje (`undoRefundPastRedemption`) o anular bono/sanción (`undoRevertPastBonusOrPenalty`) respetando ledger append-only. (`[REQ-CAL-005]`, `[REQ-CAL-006]`, `[REQ-CAL-012]`)
 - [x] `TASK-CAL-11`: Compactar `ParentCalendarAudit.jsx` (selector de fecha + `Hoy` + `Ver mes` colapsado), filtrar `ChildEventHistory.jsx` únicamente a `selectedDate` en hora local, añadir `Cupones Activos` en `ParentDashboard.jsx`, mover `Settings` al encabezado azul alineado (`max-w-2xl`) y unificar fechas visibles a `DD-MM-AAAA` mediante `src/utils/dateFormat.js`. (`[REQ-CAL-001]`, `[REQ-CAL-010]`, `[REQ-CAL-011]`)
+- [x] `TASK-CAL-12`: Refactorizar `KidCalendarAchievements.jsx` para abrir en `Hoy` por defecto (leyendo `todayAssignments`), integrar barra compacta de fecha (`◀`, `<input type="date" max={todayStr}>`, `▶`, `Hoy`) y calendario mensual real desplegable (`Ver mes ▾` / `Ocultar mes ▴`, colapsado por defecto, sin textos hardcodeados de `"Agosto"`), retirar bloque `"Premios disfrutados"` (`redemptions`) y ampliar padding inferior (`pb-32`). (`[REQ-CAL-007]`)
 
 ---
 
 ## 3. Test Plan
 
-- Ejecutar `npm.cmd test -- src/test/features/05-calendar-and-audit.test.jsx` verificando mapa de calor de 4 colores, navegación de meses, `Ir a Hoy`, preprogramación futura (`scheduledTasks`) y materialización en `executeDailyReset`, validación retroactiva (Opción B2), revocación en ciclo cerrado vs abierto, reembolso idempotente y reversión de bonos/sanciones con verificación de ledger.
+- Ejecutar `npm.cmd test -- src/test/features/05-calendar-and-audit.test.jsx` verificando mapa de calor de 4 colores, navegación de meses, `Ir a Hoy`, preprogramación futura (`scheduledTasks`) y materialización en `executeDailyReset`, validación retroactiva (Opción B2), revocación en ciclo cerrado vs abierto, reembolso idempotente, reversión de bonos/sanciones con verificación de ledger y el Escenario 4 actualizado (apertura en `Hoy`, `Ver mes` desplegable real, navegación al día anterior y ausencia de `"Premios disfrutados"` en `KidCalendarAchievements`).

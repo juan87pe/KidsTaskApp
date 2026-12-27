@@ -51,9 +51,14 @@ Y el saldo de Mateo pasa inmediatamente a 120 puntos ⭐.
 
 ### Escenario: Modo solo lectura en calendario del niño [REQ-CAL-007]
 ```gherkin
-Dado que el niño "Mateo" ingresa a la pantalla "Mi Calendario & Historial de Logros"
-Cuando inspecciona cualquier fecha pasada con tareas cumplidas
-Entonces visualiza estrellas doradas y sus logros detallados
+Dado que el niño "Mateo" ingresa a la pantalla "Mi Calendario de Logros"
+Entonces se abre por defecto en la fecha actual ("Hoy") mostrando las tareas vivas de hoy y sus puntos ganados
+Y el calendario mensual aparece colapsado bajo el botón "Ver mes ▾"
+Y no se muestra la sección "Premios disfrutados" (separación total con la sección Premios)
+Cuando pulsa "Ver mes ▾"
+Entonces se despliega el mes real correspondiente con estados 🟢/🟡/🔴/⚪ y mini-leyenda sin fechas hardcodeadas
+Cuando cambia de fecha con las flechas o el selector de fecha a un día pasado
+Entonces visualiza las tareas y puntos de ese día junto con el botón rápido "Hoy" para volver
 Y la interfaz no presenta botones de edición, validación ni modificación de saldo.
 ```
 

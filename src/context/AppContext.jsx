@@ -1661,14 +1661,16 @@ export const AppProvider = ({ children }) => {
     return { ok: true, coupon: newCoupon };
   };
 
-  const markCouponAsUsed = (couponId) => {
+  const markCouponAsUsed = (couponId, restoreMeta = null) => {
     if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
     const actorName = activeTutor?.name || 'Papás';
+    const nextUsedAt = restoreMeta?.usedAt || new Date().toISOString();
+    const nextUsedBy = restoreMeta?.usedBy || actorName;
     setData(prev => ({
       ...prev,
       coupons: (prev.coupons || []).map(c =>
         c.id === couponId && c.status === 'active'
-          ? { ...c, status: 'used', usedAt: new Date().toISOString(), usedBy: actorName }
+          ? { ...c, status: 'used', usedAt: nextUsedAt, usedBy: nextUsedBy }
           : c
       )
     }));
@@ -1677,26 +1679,32 @@ export const AppProvider = ({ children }) => {
 
   const unmarkCouponAsUsed = (couponId) => {
     if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
-    let found = false;
+    const target = (data.coupons || []).find(c => c.id === couponId && c.status === 'used');
     setData(prev => ({
       ...prev,
       coupons: (prev.coupons || []).map(c => {
         if (c.id === couponId && c.status === 'used') {
-          found = true;
           return { ...c, status: 'active', usedAt: null, usedBy: null };
         }
         return c;
       })
     }));
-    return { ok: found };
+    return {
+      ok: true,
+      previousUsedAt: target?.usedAt || null,
+      previousUsedBy: target?.usedBy || null
+    };
   };
 
   const revokeCoupon = (couponId, reason = 'Eliminado por los padres', options = {}) => {
     if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
     const shouldRefund = Boolean(options?.refundPoints);
     const actorName = activeTutor?.name || 'Papás';
-    let found = false;
-    let refundedAmount = 0;
+    const target = (data.coupons || []).find(c => c.id === couponId && c.status === 'active');
+    const spent = Number(target?.pointsSpent) || 0;
+    const refundTxId = shouldRefund && spent > 0
+      ? `tx-cpn-ref-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`
+      : null;
 
     setData(prev => {
       const todayStr = getTodayStr();
@@ -1704,16 +1712,14 @@ export const AppProvider = ({ children }) => {
 
       const updatedCoupons = (prev.coupons || []).map(c => {
         if (c.id === couponId && c.status === 'active') {
-          found = true;
-          const spent = Number(c.pointsSpent) || 0;
-          if (shouldRefund && spent > 0) {
-            refundedAmount = spent;
+          const prevSpent = Number(c.pointsSpent) || 0;
+          if (shouldRefund && prevSpent > 0) {
             refundTx = {
-              id: `tx-cpn-ref-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+              id: refundTxId || `tx-cpn-ref-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
               familyId: prev.family?.id || 'fam-1',
               childId: c.childId,
               type: 'refund_reversal',
-              points: spent,
+              points: prevSpent,
               reason: `Reembolso por cupón eliminado: ${c.rewardTitle}`,
               date: todayStr,
               timestamp: new Date().toISOString(),
@@ -1728,7 +1734,7 @@ export const AppProvider = ({ children }) => {
             revokedAt: new Date().toISOString(),
             revokedBy: actorName,
             revocationReason: reason,
-            refundedPoints: refundTx ? spent : 0
+            refundedPoints: refundTx ? prevSpent : 0
           };
         }
         return c;
@@ -1745,7 +1751,76 @@ export const AppProvider = ({ children }) => {
       return { ...prev, coupons: updatedCoupons };
     });
 
-    return { ok: found, refundedPoints: refundedAmount };
+    return { ok: true, refundedPoints: shouldRefund ? spent : 0, refundTxId };
+  };
+
+  const restoreRevokedCoupon = (couponId, refundTxId = null) => {
+    if (activeRole !== 'parent') return { ok: false, error: 'Se requiere Modo Padres.' };
+    const actorName = activeTutor?.name || 'Papás';
+
+    setData(prev => {
+      const currentTarget = (prev.coupons || []).find(c => c.id === couponId && c.status === 'revoked');
+      if (!currentTarget) return prev;
+      const todayStr = getTodayStr();
+      const refundedAmt = Number(currentTarget.refundedPoints) || 0;
+
+      const updatedCoupons = (prev.coupons || []).map(c =>
+        c.id === couponId && c.status === 'revoked'
+          ? {
+              ...c,
+              status: 'active',
+              revokedAt: null,
+              revokedBy: null,
+              revocationReason: null,
+              refundedPoints: 0
+            }
+          : c
+      );
+
+      if (refundedAmt > 0) {
+        // Ledger inmutable (ADR-0002): marcar refund_reversal como revertida y emitir contra-asiento
+        let matchedRefundTx = null;
+        const updatedTransactions = (prev.transactions || []).map(tx => {
+          const isMatch =
+            (refundTxId && tx.id === refundTxId) ||
+            (!refundTxId &&
+              !matchedRefundTx &&
+              tx.type === 'refund_reversal' &&
+              !tx.isReversed &&
+              tx.sourceRefId === couponId);
+          if (isMatch) {
+            matchedRefundTx = tx;
+            return { ...tx, isReversed: true, reversedBy: actorName };
+          }
+          return tx;
+        });
+
+        const undoTx = {
+          id: `tx-undo-cpn-ref-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+          familyId: prev.family?.id || 'fam-1',
+          childId: currentTarget.childId,
+          type: 'retroactive_adjustment',
+          points: -Math.abs(refundedAmt),
+          reason: `Deshacer eliminación de cupón: ${currentTarget.rewardTitle}`,
+          date: todayStr,
+          timestamp: new Date().toISOString(),
+          actor: actorName,
+          isReversed: false,
+          sourceRefId: matchedRefundTx?.id || couponId,
+          affectsTotalEarned: false
+        };
+
+        return reconcileWithLedger({
+          ...prev,
+          coupons: updatedCoupons,
+          transactions: [...updatedTransactions, undoTx]
+        }, todayStr);
+      }
+
+      return { ...prev, coupons: updatedCoupons };
+    });
+
+    return { ok: true };
   };
 
   const saveReward = (rewardData) => {
@@ -3365,6 +3440,7 @@ export const AppProvider = ({ children }) => {
         markCouponAsUsed,
         unmarkCouponAsUsed,
         revokeCoupon,
+        restoreRevokedCoupon,
         toast,
         showToast,
         dismissToast,

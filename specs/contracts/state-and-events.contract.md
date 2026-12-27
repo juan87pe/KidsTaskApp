@@ -1,6 +1,6 @@
 # Contrato de Estados y API de Contexto (`AppContext`)
 
-> **Versión:** 2.5.0  
+> **Versión:** 2.6.0  
 > **Área:** Contratos de Interfaz, Transiciones de Estado y Métodos de `AppContext`  
 
 ---
@@ -53,20 +53,22 @@ stateDiagram-v2
     CouponActive --> CouponUsed: Padre marca como utilizado (markCouponAsUsed)
     CouponUsed --> CouponActive: Padre revierte uso (unmarkCouponAsUsed)
     CouponActive --> CouponRevoked: Padre elimina/anula cupón no usado (revokeCoupon)
+    CouponRevoked --> CouponActive: Padre deshace eliminación (restoreRevokedCoupon)
     CouponActive --> Refunded: Padre reembolsa en Calendario (refundRedemption)
 ```
 
 ### Control Exclusivo Parental de Cupones:
 - `grantCouponToChild(childId, rewardId, reason)`: Solo padre; otorga un Cupón `active` del catálogo sin descontar puntos (invocable desde cada tarjeta de recompensa, desde la barra superior de `Premios` o desde `Inicio 360°` vía `GrantCouponModal`). **Rechaza premios bloqueados (`isLocked === true`)** devolviendo `{ ok: false, error }`.
 - `lockRewards(rewardIds, lockConfig = {})`: Solo padre; bloquea explícitamente uno o varios premios sin alternar estado (omite premios ya bloqueados para evitar desbloqueos accidentales) y retorna `{ ok, lockedCount }`.
-- `markCouponAsUsed(couponId)`: Solo padre; cambia `active -> used`.
-- `unmarkCouponAsUsed(couponId)`: Solo padre; revierte `used -> active` limpiando `usedAt` y `usedBy` (sin alterar el ledger).
-- `revokeCoupon(couponId, reason, options = { refundPoints: false })`: Solo padre; cambia `active -> revoked` (solo si está `active`). Cuando `options.refundPoints === true` y `pointsSpent > 0`, emite una transacción `refund_reversal` acreditando `+pointsSpent` hoy y registra `refundedPoints`.
+- `markCouponAsUsed(couponId, restoreMeta = null)`: Solo padre; cambia `active -> used`. Si recibe `restoreMeta` (`{ usedAt, usedBy }`), restaura la fecha/hora y tutor originales al deshacer un `Revertir`.
+- `unmarkCouponAsUsed(couponId)`: Solo padre; revierte `used -> active` limpiando `usedAt` y `usedBy` (sin alterar el ledger) y retorna `{ ok, previousUsedAt, previousUsedBy }`.
+- `revokeCoupon(couponId, reason, options = { refundPoints: false })`: Solo padre; cambia `active -> revoked` (solo si está `active`). Cuando `options.refundPoints === true` y `pointsSpent > 0`, emite una transacción `refund_reversal` acreditando `+pointsSpent` hoy y registra `refundedPoints`. Retorna `{ ok, refundedPoints, refundTxId }`.
+- `restoreRevokedCoupon(couponId, refundTxId = null)`: Solo padre; restaura `revoked -> active` (`refundedPoints: 0`). Si el cupón tuvo reembolso de puntos, respeta el **ledger inmutable (`ADR-0002`)**: marca la transacción `refund_reversal` como `isReversed: true` y emite un contra-asiento `retroactive_adjustment` (`-refundedAmt`, `affectsTotalEarned: false`) sin borrar registros.
 - Los cupones son **100% inmunes** a `daily_reset` y `weekly_reset`.
 
 ### Estrategia Híbrida de Confirmación y Deshacer:
 - `ConfirmActionModal`: confirmación explícita para acciones destructivas/sensibles (eliminar premio/tarea/rutina/hijo, eliminar cupón, rechazar canje, reembolsar canje, anular bono/sanción, quitar tarea programada, habilitar edición de auditoría en días pasados) y para acciones infantiles (`¡Ya la hice! 🚀` y `¡Canjear Ahora! 🎁`).
-- `showToast({ message, variant, onUndo })` / `dismissToast()` (`ActionToast`, auto-cierre 6 s): retroalimentación rápida con `Deshacer` para acciones frecuentes reversibles (`approveTask`, `approveAllPendingTasks`, `toggleTaskDirectly` vía `revertDirectApproval`, `rejectTask` vía `restoreTaskToRequested`, `markCouponAsUsed` vía `unmarkCouponAsUsed`, `grantCouponToChild` vía `revokeCoupon`, `refundPastRedemption` vía `undoRefundPastRedemption` y `revertPastBonusOrPenalty` vía `undoRevertPastBonusOrPenalty`).
+- `showToast({ message, variant, onUndo, durationMs = 6000 })` / `dismissToast()` (`ActionToast`, auto-cierre 6 s por defecto; 7 s al eliminar cupón): retroalimentación rápida con `Deshacer` para acciones frecuentes reversibles (`approveTask`, `approveAllPendingTasks`, `toggleTaskDirectly` vía `revertDirectApproval`, `rejectTask` vía `restoreTaskToRequested`, `markCouponAsUsed` vía `unmarkCouponAsUsed`, `unmarkCouponAsUsed` vía `markCouponAsUsed(id, { usedAt, usedBy })`, `grantCouponToChild` vía `revokeCoupon`, `revokeCoupon` vía `restoreRevokedCoupon(id, refundTxId)`, `refundPastRedemption` vía `undoRefundPastRedemption` y `revertPastBonusOrPenalty` vía `undoRevertPastBonusOrPenalty`).
 
 ### Edición de Premios (`saveReward`):
 - `saveReward(rewardData)`: Solo padre (`{ ok, error? }`). Actualiza en sitio cuando recibe `id` preservando campos de bloqueo (`isLocked`, `lockUntil`, `lockDuration`, `lockReason`).
@@ -86,7 +88,7 @@ stateDiagram-v2
 
 Al inyectar rutinas (`injectRoutine(childId, routineId, allowDuplicates = false, customSchedule = 'today', scheduleDetails = '')`) o asignar tareas maestras (`assignMasterTaskToChild(childId, masterTaskId, customSchedule = 'today', scheduleDetails = '', allowDuplicate = true)`):
 - En tareas rápidas únicas sin `masterTaskId` ni `isRepairTask`, `addQuickTaskToChildDay` asigna `isEphemeral: true` para distinguirlas visualmente (`⚡ Solo hoy`).
-- Toda fecha visible en la UI se formatea en **`DD-MM-AAAA`** mediante `src/utils/dateFormat.js` (`formatDateDisplay`), manteniendo `YYYY-MM-DD` internamente.
+- Toda fecha visible en la UI se formatea en **`DD-MM-AAAA`** mediante `src/utils/dateFormat.js` (`formatDateDisplay`, `getLocalDateFromIso` y `shiftDateStr`), manteniendo `YYYY-MM-DD` internamente.
 1. Se evalúa: `existingTasks = todayAssignments.filter(t => t.childId === childId && t.date === targetDate && t.title.toLowerCase().trim() === candidate.title.toLowerCase().trim())`.
 2. Si `existingTasks.length > 0`, la UI abre `DuplicateDetectionModal`:
    - `'omit'`: Se omite la duplicación en `todayAssignments` conservando la regla en `masterTasks`.
