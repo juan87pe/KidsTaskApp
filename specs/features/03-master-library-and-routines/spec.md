@@ -11,11 +11,11 @@
 - **Universal:** El sistema deberá mantener un banco de tareas maestras reutilizables (`masterTasks`) independiente de las asignaciones diarias de los niños.
 
 ### [REQ-LIB-002] Creación y Edición de Tarea Maestra
-- **CUANDO** un padre complete el formulario `TaskMasterModal` con título, puntos predeterminados, modo de aprobación, icono SVG y descripción/instrucciones opcionales, el sistema deberá guardar o actualizar la plantilla en el catálogo familiar.
+- **CUANDO** un padre complete el formulario `TaskMasterModal` con título, puntos predeterminados, modo de aprobación, icono SVG/emoji (mediante `IconPicker` categorizado con buscador de texto y múltiples variantes de diseño *Kindred Play*) y descripción/instrucciones opcionales, el sistema deberá guardar o actualizar la plantilla en el catálogo familiar almacenando únicamente la clave corta (`svg:<id>`) o emoji seleccionado.
 - **CUANDO** un padre pulse el botón de edición sobre cualquier tarjeta en *"Banco de Tareas"*, el sistema deberá abrir `TaskMasterModal` precargado con los datos vigentes de dicha tarea maestra para modificarlos y guardarlos actualizando la plantilla existente sin duplicarla.
 
 ### [REQ-LIB-003] Constructor y Edición de Rutinas con Reutilización
-- **CUANDO** un padre configure una rutina en `RoutineMasterModal`, el sistema deberá permitir seleccionar tareas existentes del banco maestro mediante un checklist o agregar nuevas tareas al vuelo.
+- **CUANDO** un padre configure una rutina en `RoutineMasterModal`, el sistema deberá permitir elegir su icono mediante `IconPicker` (`scope="routine"`, categorías, variantes, buscador sin tildes, *Recientes* y emojis), seleccionar tareas existentes del banco maestro mediante un checklist o agregar nuevas tareas al vuelo.
 - **CUANDO** un padre pulse el botón de edición sobre cualquier tarjeta en *"Plantillas de Rutinas"*, el sistema deberá abrir `RoutineMasterModal` precargado con el título, icono, descripción y secuencia de tareas actual de esa rutina para modificarlos (editar metadatos, añadir/quitar tareas o reordenar pasos) y guardar los cambios actualizando la plantilla existente sin duplicarla, recalculando `orderIndex` secuencialmente (`1, 2, 3, ...`).
 
 ### [REQ-LIB-004] Orden Secuencial dentro de Rutinas

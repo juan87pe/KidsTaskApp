@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { Gift, Lock, Star, Clock, Ticket, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
@@ -342,7 +343,7 @@ export const KidRewardStore = () => {
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xl shrink-0">{c.iconSvg || '🎟️'}</span>
+                  <AppIcon value={c.iconSvg} fallback="🎟️" size={26} />
                   <div className="min-w-0">
                     <p className={`font-bold text-xs truncate ${tone === 'revoked' ? 'text-rose-800 line-through' : 'text-[#1E3A5F]'}`}>
                       {c.rewardTitle}
@@ -410,8 +411,8 @@ export const KidRewardStore = () => {
               {/* Top of Card */}
               <div>
                 <div className="flex items-start justify-between mb-2">
-                  <span className="text-3xl p-2 rounded-squircle-sm bg-white border border-slate-100 shadow-sm inline-block">
-                    {reward.iconSvg || '🎁'}
+                  <span className="text-3xl p-2 rounded-squircle-sm bg-white border border-slate-100 shadow-sm inline-flex items-center justify-center">
+                    <AppIcon value={reward.iconSvg} fallback="🎁" size={34} />
                   </span>
                   
                   {isLocked ? (

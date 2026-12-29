@@ -4,6 +4,7 @@ import { ChunkyButton } from './ChunkyButton';
 import { AlertTriangle, Wrench, Ticket, MinusCircle, FileText, RotateCcw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatDateDisplay } from '../../utils/dateFormat';
+import { getIconLabel } from '../../assets/iconBank';
 
 export const RevokeTaskModal = ({
   isOpen,
@@ -227,7 +228,7 @@ export const RevokeTaskModal = ({
                 >
                   {(data.masterTasks || []).map(mt => (
                     <option key={mt.id} value={mt.id}>
-                      {mt.iconSvg} {mt.title}
+                      {getIconLabel(mt.iconSvg, '🎯')} {mt.title}
                     </option>
                   ))}
                 </select>
@@ -284,7 +285,7 @@ export const RevokeTaskModal = ({
               >
                 {activeCoupons.map(c => (
                   <option key={c.id} value={c.id}>
-                    {c.iconSvg} {c.rewardTitle} (Emitido: {formatDateDisplay(c.issuedDate)})
+                    {getIconLabel(c.iconSvg, '🎟️')} {c.rewardTitle} (Emitido: {formatDateDisplay(c.issuedDate)})
                   </option>
                 ))}
               </select>

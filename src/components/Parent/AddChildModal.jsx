@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { IconPicker } from '../Common/IconPicker';
 import { useApp } from '../../context/AppContext';
 
 export const AddChildModal = ({ isOpen, onClose }) => {
@@ -21,7 +22,6 @@ export const AddChildModal = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
-  const avatars = ['🦁', '🦄', '🐼', '🦊', '🚀', '⭐', '🐯', '🐬', '🦖', '⚽'];
   const colors = [
     { label: 'Ámbar', hex: '#F59E0B', bg: '#FEF3C7', border: '#FDE68A' },
     { label: 'Rosa', hex: '#EC4899', bg: '#FCE7F3', border: '#FBCFE8' },
@@ -71,25 +71,13 @@ export const AddChildModal = ({ isOpen, onClose }) => {
           />
         </div>
 
-        <div>
-          <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
-            Elige su Avatar:
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {avatars.map(av => (
-              <button
-                key={av}
-                type="button"
-                onClick={() => setAvatar(av)}
-                className={`w-11 h-11 rounded-full text-2xl flex items-center justify-center border-2 transition ${
-                  avatar === av ? 'border-[#1E3A5F] bg-blue-100 scale-110 shadow-sm' : 'border-slate-200 bg-white'
-                }`}
-              >
-                {av}
-              </button>
-            ))}
-          </div>
-        </div>
+        <IconPicker
+          scope="avatar_child"
+          value={avatar}
+          onChange={setAvatar}
+          label="Elige su Avatar:"
+          compact
+        />
 
         <div>
           <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">

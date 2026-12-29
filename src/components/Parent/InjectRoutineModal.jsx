@@ -3,6 +3,7 @@ import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { ScheduleModePicker } from './ScheduleModePicker';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { Check } from 'lucide-react';
 import { shiftDateStr } from '../../utils/dateFormat';
 
@@ -87,7 +88,7 @@ export const InjectRoutineModal = ({ isOpen, onClose, targetChildId, onTriggerDu
                     : 'bg-white border-slate-200 text-slate-700'
                 }`}
               >
-                <span>{c.avatar}</span>
+                <AppIcon value={c.avatar} fallback="🧒" size={18} />
                 <span>{c.name}</span>
               </button>
             ))}
@@ -112,7 +113,7 @@ export const InjectRoutineModal = ({ isOpen, onClose, targetChildId, onTriggerDu
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  <span className="text-2xl">{r.icon}</span>
+                  <AppIcon value={r.icon} fallback="🚀" size={28} />
                   <div>
                     <h4 className="font-extrabold text-sm text-[#1E3A5F]">{r.title}</h4>
                     <p className="text-[11px] text-slate-500 font-semibold">{r.tasks.length} tareas secuenciales</p>

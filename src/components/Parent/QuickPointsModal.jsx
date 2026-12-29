@@ -3,6 +3,7 @@ import { Star, AlertTriangle, Sparkles } from 'lucide-react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 
 export const QuickPointsModal = ({ isOpen, onClose, initialIsBonus = true }) => {
   const { data, applyQuickPoints } = useApp();
@@ -88,7 +89,7 @@ export const QuickPointsModal = ({ isOpen, onClose, initialIsBonus = true }) => 
                     : 'bg-white border-slate-200 text-slate-700'
                 }`}
               >
-                <span>{c.avatar}</span>
+                <AppIcon value={c.avatar} fallback="🧒" size={18} />
                 <span>{c.name} ({c.currentPoints} pts)</span>
               </button>
             ))}

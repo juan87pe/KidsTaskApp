@@ -8,6 +8,16 @@ export default defineConfig({
     port: 5173,
     host: true
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('src/assets/iconBank')) return 'icon-bank';
+          if (id.includes('node_modules/firebase')) return 'firebase';
+        }
+      }
+    }
+  },
   test: {
     globals: true,
     environment: 'jsdom',

@@ -113,6 +113,13 @@ Y si Cloud Firestore rechazara la escritura, se muestra un aviso visible con el 
 ```
 > *Nota de cobertura:* Verificado en vivo en `https://kids-task-app-ten.vercel.app/`; los tests automatizados con emulador de Firestore (`@firebase/rules-unit-testing`) siguen pendientes en `TASK-AUTH-19`.
 
+### Escenario: Selección de avatar SVG Kindred Play y compatibilidad con emojis [REQ-AUTH-006] [REQ-AUTH-007]
+```gherkin
+Dado que un padre abre "AddChildModal", "AddTutorModal" o "FamilyOnboarding"
+Cuando busca o selecciona una ilustración SVG en "IconPicker" (o un emoji existente)
+Entonces el sistema guarda la clave corta "svg:<id>" (o el emoji) y la renderiza con "AppIcon" en todas las vistas.
+```
+
 ### Escenario: Respaldo y recuperación de PIN mediante WebAuthn [REQ-AUTH-009] (Diferido)
 > Temporalmente deshabilitado en UI por alcance PIN-only. La lógica interna de `AppContext` se conserva para reactivación futura.
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { Shield, Sparkles, Star, Users, CheckCircle2, Clock, Gift, Lock, Calendar, BookOpen, Plus, AlertTriangle, ArrowRight, Ticket } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
@@ -150,7 +151,7 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGra
                       className="w-14 h-14 rounded-full flex items-center justify-center text-3xl bg-white border-3 shadow-sm"
                       style={{ borderColor: child.colorTheme }}
                     >
-                      {child.avatar}
+                      <AppIcon value={child.avatar} fallback="🧒" size={36} />
                     </div>
                     <div>
                       <h4 className="font-extrabold text-lg text-[#1E3A5F]">
@@ -269,7 +270,7 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGra
                 className="flex items-center justify-between p-2 rounded-squircle-sm bg-white border border-red-200 text-xs"
               >
                 <div className="flex items-center gap-2 font-bold text-slate-700">
-                  <span>{lr.iconSvg}</span>
+                  <AppIcon value={lr.iconSvg} fallback="🎁" size={20} />
                   <span>{lr.title}</span>
                 </div>
                 <span className="text-[11px] font-semibold text-red-600">
@@ -307,11 +308,12 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGra
                   className="flex items-center justify-between p-2 rounded-squircle-sm bg-white border border-purple-200 text-xs gap-2"
                 >
                   <div className="flex items-center gap-2 font-bold text-slate-700 min-w-0">
-                    <span className="shrink-0">{coupon.iconSvg || '🎟️'}</span>
+                    <AppIcon value={coupon.iconSvg} fallback="🎟️" size={20} />
                     <span className="truncate">{coupon.rewardTitle}</span>
                   </div>
-                  <span className="text-[11px] font-semibold text-purple-700 shrink-0">
-                    {child?.avatar} {child?.name} • {formatDateDisplay(coupon.issuedDate)}
+                  <span className="text-[11px] font-semibold text-purple-700 shrink-0 inline-flex items-center gap-1">
+                    <AppIcon value={child?.avatar} fallback="🧒" size={14} />
+                    <span>{child?.name} • {formatDateDisplay(coupon.issuedDate)}</span>
                   </span>
                 </div>
               );
@@ -364,7 +366,10 @@ export const ParentDashboard = ({ onOpenQuickPoints, onOpenRewardLock, onOpenGra
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
                       <span className="text-[#1E3A5F]">{formatDateDisplay(dateStr)}</span>
                       <span className="text-slate-400">•</span>
-                      <span>{child?.avatar} {child?.name}</span>
+                      <span className="inline-flex items-center gap-1">
+                        <AppIcon value={child?.avatar} fallback="🧒" size={14} />
+                        <span>{child?.name}</span>
+                      </span>
                     </div>
                     <p className="text-xs font-extrabold text-[#1E3A5F] truncate">
                       {task.title}

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import {
   Calendar,
   CheckCircle2,
@@ -176,7 +177,7 @@ export const KidCalendarAchievements = () => {
         </div>
 
         <div className="text-2xl">
-          {activeChild?.avatar}
+          <AppIcon value={activeChild?.avatar} fallback="⭐" size={30} />
         </div>
       </div>
 

@@ -36,6 +36,7 @@
 - [x] `TASK-LIB-11`: Habilitar edición de tareas maestras y plantillas de rutinas desde `MasterLibrary.jsx` conectando `App.jsx`, sincronizando estado en `TaskMasterModal.jsx` y `RoutineMasterModal.jsx`, normalizando `orderIndex` en `saveMasterRoutine` y cubriendo ambos flujos en `03-master-library-and-routines.test.jsx` (`[REQ-LIB-002]`, `[REQ-LIB-003]`, `[REQ-LIB-004]`).
 - [x] `TASK-LIB-12`: Pasar `targetTask = null` desde `Día a Día` en `App.jsx` y añadir buscador + selector de tareas maestras en `AssignMasterTaskModal.jsx` cuando no hay tarea preseleccionada, cubriendo el flujo en `03-master-library-and-routines.test.jsx`. (`[REQ-LIB-005]`)
 - [x] `TASK-LIB-13`: Extraer componente reutilizable `ScheduleModePicker.jsx` e integrarlo en `AssignMasterTaskModal.jsx` e `InjectRoutineModal.jsx`; extender `injectRoutine` en `AppContext.jsx` y `DuplicateDetectionModal` en `App.jsx` para soportar las 6 modalidades temporales y registrar reglas en `masterTasks.assignedChildren`. (`[REQ-LIB-009]`)
+- [x] `TASK-LIB-14`: Crear banco SVG *Kindred Play* (`src/assets/iconBank/`), `AppIcon.jsx` e `IconPicker.jsx` (categorías, variantes, búsqueda sin tildes y *Recientes* en `localStorage`), e integrarlos en `TaskMasterModal.jsx`, `RoutineMasterModal.jsx`, `MasterLibrary.jsx` y modales de asignación/inyección/pausa; suite `src/test/features/07-icon-bank.test.jsx`. (`[REQ-LIB-002]`, `[REQ-LIB-003]`)
 
 ---
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { BookOpen, Plus, Zap, Trash2, Edit2, CheckCircle2, ChevronRight, Calendar, Users, ChevronDown, ChevronUp, UserCheck, X } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
@@ -123,7 +124,7 @@ export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutin
                 >
                   <div className="flex items-start gap-3">
                     <div className="w-12 h-12 rounded-squircle-md bg-slate-100 border border-slate-200 flex items-center justify-center text-2xl shadow-inner">
-                      {task.iconSvg || '🎯'}
+                      <AppIcon value={task.iconSvg} fallback="🎯" size={34} />
                     </div>
                     <div>
                       <h4 className="font-extrabold text-base text-[#1E3A5F]">
@@ -230,7 +231,7 @@ export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutin
                               className="flex items-center justify-between p-2.5 rounded-squircle-sm bg-white border border-slate-200 text-xs"
                             >
                               <div className="flex items-center gap-2">
-                                <span className="text-lg">{child?.avatar || '🧒'}</span>
+                                <AppIcon value={child?.avatar} fallback="🧒" size={22} />
                                 <div>
                                   <span className="font-extrabold text-slate-800">{child?.name}: </span>
                                   <span className="font-semibold text-slate-600">{scheduleLabel}</span>
@@ -275,7 +276,7 @@ export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutin
               <div className="flex items-start justify-between gap-3 mb-3">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-squircle-md bg-amber-100 border border-amber-300 flex items-center justify-center text-2xl">
-                    {routine.icon || '🚀'}
+                    <AppIcon value={routine.icon} fallback="🚀" size={30} />
                   </div>
                   <div>
                     <h4 className="font-extrabold text-base text-[#1E3A5F]">
@@ -326,7 +327,7 @@ export const MasterLibrary = ({ onOpenCreateTask, onEditTask, onOpenCreateRoutin
                     <span className="w-5 h-5 rounded-full bg-slate-800 text-white text-[10px] font-bold flex items-center justify-center">
                       {idx + 1}
                     </span>
-                    <span>{t.iconSvg}</span>
+                    <AppIcon value={t.iconSvg} fallback="⭐" size={18} />
                     <span>{t.title}</span>
                     <span className="ml-auto font-bold text-amber-700">+{t.points} ⭐</span>
                   </div>

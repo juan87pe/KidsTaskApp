@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { IconPicker } from '../Common/IconPicker';
+import { AppIcon } from '../Common/AppIcon';
 import { useApp } from '../../context/AppContext';
 
 const normalizeAvailableFor = (val) => {
@@ -56,8 +58,6 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
   );
 
   const pointPresets = [3, 10, 20, 50, 100, 150];
-  const iconList = ['🎮', '🍦', '🎪', '📱', '📺', '🍿', '🎁', '💵', '🍕', '🎬', '📚', '🎳'];
-  const displayedIcons = iconSvg && !iconList.includes(iconSvg) ? [iconSvg, ...iconList] : iconList;
 
   const toggleRequiredTask = (mtId) => {
     setRequiredMasterTaskIds(prev =>
@@ -119,33 +119,13 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
         </div>
 
         {/* Icons */}
-        <div>
-          <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
-            Icono SVG / Emoji:
-          </label>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {displayedIcons.map(ic => (
-              <button
-                key={ic}
-                type="button"
-                onClick={() => setIconSvg(ic)}
-                className={`w-9 h-9 rounded-squircle-sm text-lg flex items-center justify-center border-2 transition ${
-                  iconSvg === ic ? 'border-amber-500 bg-amber-100 scale-110 shadow-sm' : 'border-slate-200 bg-white'
-                }`}
-              >
-                {ic}
-              </button>
-            ))}
-            <input
-              type="text"
-              aria-label="Icono personalizado"
-              value={iconSvg}
-              onChange={(e) => setIconSvg(e.target.value)}
-              className="w-12 h-9 rounded-squircle-sm bg-white border-2 border-slate-200 text-center text-lg focus:border-amber-400 focus:outline-none"
-              title="Escribe cualquier emoji personalizado"
-            />
-          </div>
-        </div>
+        <IconPicker
+          scope="reward"
+          value={iconSvg}
+          onChange={setIconSvg}
+          label="Icono SVG / Emoji:"
+          accentColor="amber"
+        />
 
         {/* Cost in points (100% free scale) */}
         <div>
@@ -327,7 +307,10 @@ export const RewardEditorModal = ({ isOpen, onClose, initialReward = null }) => 
                         onChange={() => toggleRequiredTask(mt.id)}
                         className="accent-purple-600"
                       />
-                      <span>{mt.iconSvg} {mt.title}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <AppIcon value={mt.iconSvg} fallback="🎯" size="xs" />
+                        <span>{mt.title}</span>
+                      </span>
                     </label>
                   );
                 })}

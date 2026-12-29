@@ -3,6 +3,7 @@ import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { Calendar, Check, Clock, AlertTriangle, PauseCircle, Trash2, CalendarX2 } from 'lucide-react';
 import { formatDateDisplay } from '../../utils/dateFormat';
+import { AppIcon } from '../Common/AppIcon';
 
 export const UnassignOrPauseModal = ({
   isOpen,
@@ -59,12 +60,12 @@ export const UnassignOrPauseModal = ({
         {/* Resumen de Tarea y Programación Actual */}
         <div className="p-3.5 rounded-squircle-md bg-slate-100 border border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className="text-3xl">{task.iconSvg || '🎯'}</span>
+            <AppIcon value={task.iconSvg} fallback="🎯" size={34} />
             <div>
               <h4 className="font-extrabold text-sm text-[#1E3A5F]">{task.title}</h4>
               <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-600">
                 <span className="flex items-center gap-1 font-bold">
-                  <span>{child.avatar || '🧒'}</span>
+                  <AppIcon value={child.avatar} fallback="🧒" size={18} />
                   <span>{child.name}</span>
                 </span>
                 <span>•</span>

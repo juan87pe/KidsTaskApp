@@ -182,3 +182,11 @@ Cuando Mateo cambia la fecha al día anterior usando las flechas o el selector d
 Entonces ve los cupones ganados, utilizados o eliminados en esa fecha sin duplicados y con un botón "Hoy" para volver al día actual
 Y no puede navegar a fechas futuras ni modificar ningún cupón.
 ```
+
+### Escenario: Icono SVG Kindred Play en premios y etiqueta legible en selectores HTML [REQ-REW-002]
+```gherkin
+Dado que existe un premio con clave "svg:mando-2"
+Cuando se muestra en "RewardManager", "KidRewardStore" o "RewardSearchPicker"
+Entonces se renderiza su ilustración SVG mediante "AppIcon"
+Y dentro de listas desplegables "<option>" se muestra su etiqueta legible ("getIconLabel") sin exponer la clave "svg:".
+```

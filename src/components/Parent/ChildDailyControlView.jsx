@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { ArrowUp, ArrowDown, Trash2, CheckCircle2, Clock, Plus, BookOpen, Zap, Calendar, Sparkles, ChevronDown, ChevronUp, GripVertical, Edit2, Check, X } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
@@ -138,7 +139,7 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
             className="w-14 h-14 rounded-full flex items-center justify-center text-3xl border-3 shadow-inner"
             style={{ backgroundColor: controlChild.bgColor, borderColor: controlChild.colorTheme }}
           >
-            {controlChild.avatar}
+            <AppIcon value={controlChild.avatar} fallback="🧒" size={36} />
           </div>
           <div>
             <h2 className="text-xl font-extrabold text-[#1E3A5F]">
@@ -168,7 +169,10 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {c.avatar} {c.name}
+                <span className="inline-flex items-center gap-1.5">
+                  <AppIcon value={c.avatar} fallback="🧒" size={18} />
+                  <span>{c.name}</span>
+                </span>
               </button>
             ))}
           </div>
@@ -316,7 +320,7 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
                     {/* Sequential Number & Icon */}
                     <div className="relative">
                       <div className="w-12 h-12 rounded-squircle-md bg-slate-100 border border-slate-200 flex items-center justify-center text-2xl">
-                        {task.iconSvg || '🎯'}
+                        <AppIcon value={task.iconSvg} fallback="🎯" size={32} />
                       </div>
                       <span className="absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full bg-[#1E3A5F] text-white text-[10px] font-bold flex items-center justify-center shadow">
                         {idx + 1}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { CheckCircle2, XCircle, Clock, Gift, CheckCheck, BellRing } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
@@ -109,7 +110,7 @@ export const ApprovalsHub = () => {
                       className="w-11 h-11 rounded-full flex items-center justify-center text-2xl border-2 bg-white shadow-sm"
                       style={{ borderColor: child?.colorTheme }}
                     >
-                      {child?.avatar}
+                      <AppIcon value={child?.avatar} fallback="🧒" size={28} />
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
@@ -176,7 +177,7 @@ export const ApprovalsHub = () => {
                       className="w-12 h-12 rounded-full flex items-center justify-center text-2xl border-2 bg-white shadow-sm"
                       style={{ borderColor: child?.colorTheme }}
                     >
-                      {child?.avatar}
+                      <AppIcon value={child?.avatar} fallback="🧒" size={28} />
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
@@ -254,12 +255,13 @@ export const ApprovalsHub = () => {
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 rounded-squircle-md bg-white border border-purple-200 flex items-center justify-center text-2xl shadow-sm">
-                      {red.iconSvg || '🎁'}
+                      <AppIcon value={red.iconSvg} fallback="🎁" size={32} />
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-extrabold text-[#1E3A5F]">
-                          {child?.avatar} {child?.name}
+                        <span className="text-xs font-extrabold text-[#1E3A5F] inline-flex items-center gap-1">
+                          <AppIcon value={child?.avatar} fallback="🧒" size={16} />
+                          <span>{child?.name}</span>
                         </span>
                         <span className="text-[10px] text-slate-400">
                           {red.requestedAt}

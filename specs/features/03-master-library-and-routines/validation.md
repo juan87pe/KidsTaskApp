@@ -163,3 +163,10 @@ Cuando el padre modifica el título, reordena pasos o añade una tarea y pulsa "
 Entonces la rutina se actualiza en sitio sin duplicarse y con su secuencia recalculada correlativamente (1, 2, 3, ...).
 ```
 
+### Escenario: Selector IconPicker con categorías, búsqueda sin tildes, variantes y Recientes [REQ-LIB-002] [REQ-LIB-003]
+```gherkin
+Dado que un padre abre "TaskMasterModal" o "RoutineMasterModal"
+Cuando busca "cepillo" o "leon" sin tildes en "IconPicker", elige una variante de diseño y vuelve a abrir la pestaña "Recientes"
+Entonces se guarda la clave corta "svg:<id>", aparece en "Recientes" y se renderiza en las tarjetas mediante "AppIcon".
+```
+

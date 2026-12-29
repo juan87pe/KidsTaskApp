@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Search, Lock, Check } from 'lucide-react';
+import { AppIcon } from '../Common/AppIcon';
 
 export const RewardSearchPicker = ({
   rewards = [],
@@ -109,7 +110,7 @@ export const RewardSearchPicker = ({
                     </span>
                   )}
 
-                  <span className="text-xl shrink-0">{reward.iconSvg || '🎁'}</span>
+                  <AppIcon value={reward.iconSvg} fallback="🎁" size={26} />
 
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">

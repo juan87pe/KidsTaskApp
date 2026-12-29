@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { IconPicker } from '../Common/IconPicker';
+import { AppIcon } from '../Common/AppIcon';
 import { useApp } from '../../context/AppContext';
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 
@@ -92,33 +94,29 @@ export const RoutineMasterModal = ({ isOpen, onClose, initialRoutine = null }) =
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Title */}
-        <div className="grid grid-cols-4 gap-2">
-          <div className="col-span-3">
-            <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
-              Título de la Rutina:
-            </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full p-2.5 rounded-squircle-sm bg-white border-2 border-slate-200 text-sm font-semibold text-[#1E3A5F] focus:border-amber-400 focus:outline-none"
-              placeholder="Ej. Rutina Fin de Semana"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
-              Icono:
-            </label>
-            <input
-              type="text"
-              value={icon}
-              onChange={(e) => setIcon(e.target.value)}
-              className="w-full p-2.5 text-center text-xl rounded-squircle-sm bg-white border-2 border-slate-200 focus:outline-none"
-            />
-          </div>
+        <div>
+          <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
+            Título de la Rutina:
+          </label>
+          <input
+            type="text"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full p-2.5 rounded-squircle-sm bg-white border-2 border-slate-200 text-sm font-semibold text-[#1E3A5F] focus:border-amber-400 focus:outline-none"
+            placeholder="Ej. Rutina Fin de Semana"
+          />
         </div>
+
+        {/* Icon Picker */}
+        <IconPicker
+          scope="routine"
+          value={icon}
+          onChange={setIcon}
+          label="Icono de la Rutina:"
+          accentColor="amber"
+          compact
+        />
 
         {/* Description */}
         <div>
@@ -155,7 +153,7 @@ export const RoutineMasterModal = ({ isOpen, onClose, initialRoutine = null }) =
                     <span className="w-5 h-5 rounded-full bg-[#1E3A5F] text-white text-[10px] font-bold flex items-center justify-center">
                       {idx + 1}
                     </span>
-                    <span>{t.iconSvg}</span>
+                    <AppIcon value={t.iconSvg} fallback="✨" size="xs" />
                     <span className="font-bold text-slate-800">{t.title}</span>
                     <span className="font-extrabold text-amber-700">+{t.points} ⭐</span>
                   </div>
@@ -204,7 +202,7 @@ export const RoutineMasterModal = ({ isOpen, onClose, initialRoutine = null }) =
                 onClick={() => handleAddTaskFromMaster(mt.id)}
                 className="text-xs font-semibold px-2.5 py-1 rounded-squircle-sm bg-slate-100 border border-slate-200 text-slate-700 hover:bg-sky-50 hover:border-sky-300 hover:text-sky-800 flex items-center gap-1 transition"
               >
-                <span>{mt.iconSvg}</span>
+                <AppIcon value={mt.iconSvg} fallback="🎯" size="xs" />
                 <span>{mt.title}</span>
                 <Plus size={12} />
               </button>

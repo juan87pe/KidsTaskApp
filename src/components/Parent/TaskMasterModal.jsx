@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { IconPicker } from '../Common/IconPicker';
 import { useApp } from '../../context/AppContext';
 
 export const TaskMasterModal = ({ isOpen, onClose, initialTask = null }) => {
@@ -25,8 +26,6 @@ export const TaskMasterModal = ({ isOpen, onClose, initialTask = null }) => {
   }, [isOpen, initialTask]);
 
   if (!isOpen) return null;
-
-  const iconChoices = ['🛏️', '🪥', '📚', '🧸', '🍽️', '🥦', '🐕', '🎨', '👟', '👕', '🏊‍♂️', '🎯', '✨', '🎸'];
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -70,25 +69,12 @@ export const TaskMasterModal = ({ isOpen, onClose, initialTask = null }) => {
         </div>
 
         {/* Icon selector */}
-        <div>
-          <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
-            Icono SVG / Emoji:
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {iconChoices.map(ic => (
-              <button
-                key={ic}
-                type="button"
-                onClick={() => setIconSvg(ic)}
-                className={`w-9 h-9 rounded-squircle-sm text-lg flex items-center justify-center border-2 transition ${
-                  iconSvg === ic ? 'border-sky-500 bg-sky-100 scale-110 shadow-sm' : 'border-slate-200 bg-white'
-                }`}
-              >
-                {ic}
-              </button>
-            ))}
-          </div>
-        </div>
+        <IconPicker
+          scope="task"
+          value={iconSvg}
+          onChange={setIconSvg}
+          label="Icono SVG / Emoji:"
+        />
 
         {/* Points & Category */}
         <div className="grid grid-cols-2 gap-3">

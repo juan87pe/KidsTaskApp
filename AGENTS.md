@@ -28,7 +28,7 @@ Todo agente de IA que interactúe con este repositorio actúa como **Ingeniero d
 | **Framework UI** | React | `^18.3.1` (Functional Components & Hooks) |
 | **Tooling & Bundler** | Vite | `^6.2.0` (ESM puro) |
 | **Estilos & Tokens** | Tailwind CSS | `^3.4.17` (Tokens temáticos *Kindred Play*) |
-| **Iconografía** | Lucide React | `^1.16.0` (**Prohibido el uso de imágenes con copyright**) |
+| **Iconografía** | Lucide React (`^1.16.0`) + Banco SVG *Kindred Play* | UI con Lucide e ilustraciones propias (`src/assets/iconBank/`, 235 SVG) con claves `svg:<id>` (**Prohibido el uso de imágenes con copyright**) |
 | **Efectos Visuales** | canvas-confetti | `^1.9.4` (Celebración de logros) |
 | **Gestión de Estado** | React Context API + LocalStorage / Cloud Firestore | Reactivo con sync en tiempo real y caché local |
 | **Auth & Cloud Backend** | Firebase (`^13.5.1`, Plan Spark gratuito) | Google Sign-In (`firebase/auth`) + Cloud Firestore |
@@ -71,8 +71,8 @@ APP DE TAREAS INFANTILES/
 │   │       └── validation.md   # Escenarios BDD / Gherkin
 │   └── non-functional/         # Seguridad (STRIDE/PIN/Firestore), Rendimiento y PWA
 ├── src/                        # Código fuente React
-│   ├── assets/                 # SVGs e iconos limpios
-│   ├── components/             # Componentes modulares (Auth, Parent, Kid, Common, etc.)
+│   ├── assets/                 # Banco de 235 iconos SVG Kindred Play (iconBank/)
+│   ├── components/             # Componentes modulares (Auth, Parent, Kid, Common: AppIcon/IconPicker, etc.)
 │   ├── context/                # Estado global, Auth y sync Firestore (AppContext)
 │   ├── data/                   # Estado vacío de producción y fixture de tests (initialData.js)
 │   ├── lib/                    # Inicialización modular de Firebase (firebase.js)

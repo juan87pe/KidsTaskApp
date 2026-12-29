@@ -61,7 +61,7 @@ El proyecto opera bajo el paradigma **Spec-Anchored**:
 
 ### Tenet 5: Privacidad Infantil y Ausencia Total de Publicidad
 - Prohibición estricta de tracking comercial, anuncios publicitarios o patrones oscuros (*dark patterns*) orientados a la frustración infantil.
-- Uso exclusivo de iconografía vectorial SVG limpia y libre de derechos (Lucide Icons).
+- Uso exclusivo de iconografía vectorial SVG limpia y libre de derechos (Lucide Icons para controles UI e ilustraciones SVG propias estilo *Kindred Play* en `src/assets/iconBank/` con claves cortas `svg:<id>` y soporte retrocompatible de emojis).
 
 ---
 

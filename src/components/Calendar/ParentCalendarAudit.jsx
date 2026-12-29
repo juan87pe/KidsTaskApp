@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { Calendar as CalendarIcon, CheckCircle2, XCircle, RefreshCw, RotateCcw, Plus, Trash2, BookOpen, Rocket, Clock, ChevronLeft, ChevronRight, ArrowRight, Lock, Unlock } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
@@ -272,7 +273,10 @@ export const ParentCalendarAudit = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {c.avatar} {c.name}
+                <span className="inline-flex items-center gap-1.5">
+                  <AppIcon value={c.avatar} fallback="🧒" size={18} />
+                  <span>{c.name}</span>
+                </span>
               </button>
             ))}
           </div>
@@ -577,7 +581,7 @@ export const ParentCalendarAudit = () => {
                     className="p-2 rounded-squircle-sm border border-slate-200 hover:border-sky-400 hover:bg-sky-50 text-left flex items-center justify-between gap-2 transition text-xs"
                   >
                     <span className="font-bold text-[#1E3A5F] flex items-center gap-1.5">
-                      <span>{mt.iconSvg || '🎯'}</span>
+                      <AppIcon value={mt.iconSvg} fallback="🎯" size={20} />
                       <span>{mt.title}</span>
                     </span>
                     <span className="font-extrabold text-amber-700 shrink-0">+{mt.defaultPoints}</span>
@@ -601,7 +605,7 @@ export const ParentCalendarAudit = () => {
                     className="w-full p-2.5 rounded-squircle-sm border border-slate-200 hover:border-amber-400 hover:bg-amber-50 text-left flex items-center justify-between gap-2 transition text-xs"
                   >
                     <span className="font-bold text-[#1E3A5F] flex items-center gap-2">
-                      <span className="text-lg">{r.icon || '🚀'}</span>
+                      <AppIcon value={r.icon} fallback="🚀" size={22} />
                       <span>{r.title}</span>
                     </span>
                     <span className="text-[11px] font-semibold text-slate-500">
@@ -632,7 +636,7 @@ export const ParentCalendarAudit = () => {
                       className="p-3.5 rounded-squircle-sm border-2 border-indigo-200 bg-white flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-2.5">
-                        <span className="text-xl">{st.iconSvg || '⭐'}</span>
+                        <AppIcon value={st.iconSvg} fallback="⭐" size={24} />
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <h5 className="font-bold text-sm text-[#1E3A5F]">{st.title}</h5>
@@ -686,7 +690,7 @@ export const ParentCalendarAudit = () => {
                       className="p-3 rounded-squircle-sm border border-slate-200 bg-slate-50/80 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="text-lg">{masterTask.iconSvg || '🎯'}</span>
+                        <AppIcon value={masterTask.iconSvg} fallback="🎯" size={22} />
                         <div>
                           <span className="font-bold text-[#1E3A5F] block">{masterTask.title}</span>
                           <span className="text-[11px] text-slate-500">

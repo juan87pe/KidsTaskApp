@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { DollarSign, Clock, Ticket, AlertCircle } from 'lucide-react';
+import { getIconLabel } from '../../assets/iconBank';
 
 export const AutoLiquidationModal = ({
   isOpen,
@@ -205,7 +206,7 @@ export const AutoLiquidationModal = ({
                   <option value="">Personalizado...</option>
                   {proportionalRewards.map(r => (
                     <option key={r.id} value={r.id}>
-                      {r.iconSvg} {r.title} ({r.pointsPerUnitBase} pts = {r.unitsPerBase} {r.unitLabel})
+                      {getIconLabel(r.iconSvg, '🎁')} {r.title} ({r.pointsPerUnitBase} pts = {r.unitsPerBase} {r.unitLabel})
                     </option>
                   ))}
                 </select>

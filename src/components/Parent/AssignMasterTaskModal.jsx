@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { Calendar, Check, Search } from 'lucide-react';
 import { ScheduleModePicker } from './ScheduleModePicker';
 import { shiftDateStr } from '../../utils/dateFormat';
@@ -92,7 +93,7 @@ export const AssignMasterTaskModal = ({ isOpen, onClose, targetTask = null, targ
         {/* Task picker (when opened from Día a Día without targetTask) or fixed summary (from Biblioteca) */}
         {targetTask ? (
           <div className="p-3 rounded-squircle-sm bg-sky-50 border border-sky-200 flex items-center gap-3">
-            <span className="text-3xl">{currentTask?.iconSvg}</span>
+            <AppIcon value={currentTask?.iconSvg} fallback="🎯" size={34} />
             <div>
               <h4 className="font-extrabold text-sm text-[#1E3A5F]">{currentTask?.title}</h4>
               <span className="font-bold text-xs text-amber-700">⭐ +{currentTask?.defaultPoints} pts</span>
@@ -135,7 +136,7 @@ export const AssignMasterTaskModal = ({ isOpen, onClose, targetTask = null, targ
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xl shrink-0">{mt.iconSvg || '🎯'}</span>
+                        <AppIcon value={mt.iconSvg} fallback="🎯" size={24} />
                         <div className="min-w-0">
                           <span className="font-bold text-xs block truncate">{mt.title}</span>
                           <span className="text-[10px] font-semibold text-amber-700">
@@ -169,7 +170,7 @@ export const AssignMasterTaskModal = ({ isOpen, onClose, targetTask = null, targ
                     : 'bg-white border-slate-200 text-slate-700'
                 }`}
               >
-                <span>{c.avatar}</span>
+                <AppIcon value={c.avatar} fallback="🧒" size={18} />
                 <span>{c.name}</span>
               </button>
             ))}

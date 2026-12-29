@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { GlassCard } from '../Common/GlassCard';
 import { CheckCircle2, Star, AlertTriangle, Gift, Ticket, Clock, XCircle } from 'lucide-react';
 import { formatDateDisplay, getLocalDateFromIso } from '../../utils/dateFormat';
@@ -220,7 +221,7 @@ export const ChildEventHistory = ({ childId, selectedDate = '' }) => {
   };
 
   const renderIcon = (evt) => {
-    if (evt.iconEmoji) return <span className="text-xl shrink-0">{evt.iconEmoji}</span>;
+    if (evt.iconEmoji) return <AppIcon value={evt.iconEmoji} fallback="🎟️" size={24} />;
     if (evt.category === 'bonus') return <Star size={18} className="text-amber-500 shrink-0" />;
     if (evt.category === 'penalty') return <AlertTriangle size={18} className="text-rose-500 shrink-0" />;
     if (evt.category === 'redemption') return <Gift size={18} className="text-purple-600 shrink-0" />;
@@ -237,8 +238,10 @@ export const ChildEventHistory = ({ childId, selectedDate = '' }) => {
           <span className="text-xs font-bold text-slate-400 uppercase">
             Línea de Tiempo Unificada
           </span>
-          <h3 className="text-xl font-extrabold text-[#1E3A5F]">
-            📜 Historial de Sucesos — {child?.avatar} {child?.name}{selectedDate ? ` (${formatDateDisplay(selectedDate)})` : ''}
+          <h3 className="text-xl font-extrabold text-[#1E3A5F] flex items-center gap-1.5 flex-wrap">
+            <span>📜 Historial de Sucesos —</span>
+            <AppIcon value={child?.avatar} fallback="🧒" size={24} />
+            <span>{child?.name}{selectedDate ? ` (${formatDateDisplay(selectedDate)})` : ''}</span>
           </h3>
         </div>
         <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-extrabold">

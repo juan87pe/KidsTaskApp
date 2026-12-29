@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { IconPicker } from '../Common/IconPicker';
 import { useApp } from '../../context/AppContext';
 import { formatDateDisplay } from '../../utils/dateFormat';
 
@@ -72,33 +73,27 @@ export const QuickTaskModal = ({ isOpen, onClose, childId, targetDate = null }) 
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
-              Puntos:
-            </label>
-            <input
-              type="number"
-              min={isMandatory ? 0 : 1}
-              step={1}
-              value={points}
-              onChange={(e) => setPoints(e.target.value)}
-              className="w-full p-2.5 rounded-squircle-sm bg-white border-2 border-slate-200 text-sm font-bold text-amber-800 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
-              Icono:
-            </label>
-            <input
-              type="text"
-              value={iconSvg}
-              onChange={(e) => setIconSvg(e.target.value)}
-              className="w-full p-2.5 text-center text-xl rounded-squircle-sm bg-white border-2 border-slate-200 focus:outline-none"
-            />
-          </div>
+        <div>
+          <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
+            Puntos:
+          </label>
+          <input
+            type="number"
+            min={isMandatory ? 0 : 1}
+            step={1}
+            value={points}
+            onChange={(e) => setPoints(e.target.value)}
+            className="w-full p-2.5 rounded-squircle-sm bg-white border-2 border-slate-200 text-sm font-bold text-amber-800 focus:outline-none"
+          />
         </div>
+
+        <IconPicker
+          scope="task"
+          value={iconSvg}
+          onChange={setIconSvg}
+          label="Icono:"
+          compact
+        />
 
         <div className="p-2.5 rounded-squircle-sm border-2 border-amber-200 bg-amber-50/50 flex items-center justify-between">
           <span className="text-xs font-extrabold text-[#1E3A5F]">

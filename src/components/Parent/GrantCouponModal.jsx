@@ -4,6 +4,7 @@ import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { RewardSearchPicker } from './RewardSearchPicker';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 
 export const GrantCouponModal = ({ isOpen, onClose, reward = null, onGranted = null }) => {
   const { data, grantCouponToChild } = useApp();
@@ -108,7 +109,7 @@ export const GrantCouponModal = ({ isOpen, onClose, reward = null, onGranted = n
               isLocked ? 'bg-slate-100 border-slate-300' : 'bg-purple-50 border-purple-200'
             }`}
           >
-            <span className="text-3xl">{reward.iconSvg || '🎁'}</span>
+            <AppIcon value={reward.iconSvg} fallback="🎁" size={34} />
             <div>
               <h4 className="font-extrabold text-sm text-[#1E3A5F]">{reward.title}</h4>
               <p className={`text-[11px] font-semibold ${isLocked ? 'text-rose-700' : 'text-purple-700'}`}>
@@ -163,7 +164,7 @@ export const GrantCouponModal = ({ isOpen, onClose, reward = null, onGranted = n
                     : 'border-slate-200 bg-white text-slate-700 hover:border-purple-300'
                 }`}
               >
-                <span>{c.avatar}</span>
+                <AppIcon value={c.avatar} fallback="🧒" size={18} />
                 <span>{c.name}</span>
               </button>
             ))}

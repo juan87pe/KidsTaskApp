@@ -8,7 +8,7 @@
 
 ## 1. Rendimiento y Métricas de Respuesta (SLOs)
 
-- **Tiempo de Carga Inicial (First Contentful Paint):** $\le 1.2$ segundos en conexiones 4G estándar. *(Nota: el bundle actual supera 500 kB al incluir Firebase; optimización futura mediante `manualChunks` / code-splitting).*
+- **Tiempo de Carga Inicial (First Contentful Paint):** $\le 1.2$ segundos en conexiones 4G estándar. *(Bundle separado mediante `manualChunks` en `vite.config.js`: `icon-bank` ~132 kB / gzip ~29 kB, `index` ~530 kB / gzip ~139 kB y `firebase` ~734 kB / gzip ~186 kB).*
 - **Latencia de Respuesta al Toque (Touch Feedback):** $\le 50$ ms al pulsar botones táctiles *Chunky* o indicadores de tareas.
 - **Animaciones y Efectos Visuales:** 60 FPS estables durante el lanzamiento de confeti (`canvas-confetti`) y transiciones de modales.
 

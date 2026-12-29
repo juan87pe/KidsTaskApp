@@ -39,3 +39,4 @@
 - [x] `TASK-AUTH-17`: Migrar Service Worker a `kidstaskapp-v3` (`network-first` para HTML, exclusión de `text/html` en `/assets/`), excluir `/assets/` del rewrite SPA y añadir `no-cache` para HTML en `vercel.json` (`2b139af`). (`[REQ-AUTH-010]`)
 - [x] `TASK-AUTH-18`: Simplificar validación de `update` en `firestore.rules` (manteniendo invariantes de seguridad) y desplegar en `kidstaskapp-familia-juan` (`de36ecf`). (`[REQ-AUTH-010]`, `[REQ-AUTH-012]`)
 - [ ] `TASK-AUTH-19`: Añadir tests automatizados de reglas con emulador Firestore (`@firebase/rules-unit-testing`) cuando Java esté disponible. (`[REQ-AUTH-012]`)
+- [x] `TASK-AUTH-20`: Integrar `IconPicker` (`avatar_child` / `avatar_tutor`) en `AddChildModal.jsx`, `AddTutorModal.jsx` y `FamilyOnboarding.jsx`, y renderizar avatares con `<AppIcon />` en vistas de perfil y ajustes. (`[REQ-AUTH-006]`, `[REQ-AUTH-007]`)

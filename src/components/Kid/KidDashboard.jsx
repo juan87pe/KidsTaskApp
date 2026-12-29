@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { Star, CheckCircle2, Clock, Shield, Sparkles, ChevronDown, ChevronUp, Lock, AlertTriangle } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
@@ -47,7 +48,7 @@ export const KidDashboard = () => {
             onClick={logoutToProfileSelect}
             title="Cambiar de perfil"
           >
-            {activeChild.avatar}
+            <AppIcon value={activeChild.avatar} fallback="⭐" size={40} />
           </div>
           <div>
             <div className="flex items-center gap-1.5">
@@ -179,7 +180,7 @@ export const KidDashboard = () => {
                   <div className="flex items-center gap-3">
                     <div className="relative">
                       <div className="w-12 h-12 rounded-squircle-md bg-slate-100 border border-slate-200 flex items-center justify-center text-2xl shadow-inner">
-                        {task.iconSvg || '⭐'}
+                        <AppIcon value={task.iconSvg} fallback="⭐" size={34} />
                       </div>
                       <span className="absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full bg-[#1E3A5F] text-white text-[10px] font-bold flex items-center justify-center shadow">
                         {idx + 1}

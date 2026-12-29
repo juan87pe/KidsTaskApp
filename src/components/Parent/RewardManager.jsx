@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { Lock, Unlock, Plus, Trash2, Edit2, Ticket, CheckCircle2, RotateCcw, AlertTriangle } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
@@ -157,7 +158,10 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
                   filterChild === c.id ? 'bg-[#1E3A5F] text-white shadow-sm' : 'text-slate-600'
                 }`}
               >
-                {c.avatar} {c.name}
+                <span className="inline-flex items-center gap-1.5">
+                  <AppIcon value={c.avatar} fallback="🧒" size={18} />
+                  <span>{c.name}</span>
+                </span>
               </button>
             ))}
           </div>
@@ -211,8 +215,8 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
             >
               <div>
                 <div className="flex items-start justify-between mb-2">
-                  <span className="text-3xl p-2 rounded-squircle-sm bg-slate-100 border border-slate-200 inline-block shadow-sm">
-                    {reward.iconSvg || '🎁'}
+                  <span className="text-3xl p-2 rounded-squircle-sm bg-slate-100 border border-slate-200 inline-flex items-center justify-center shadow-sm">
+                    <AppIcon value={reward.iconSvg} fallback="🎁" size={34} />
                   </span>
 
                   <span className="font-extrabold text-xs text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full border border-amber-300">
@@ -390,7 +394,7 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="text-2xl">{coupon.iconSvg || '🎟️'}</span>
+                    <AppIcon value={coupon.iconSvg} fallback="🎟️" size={28} />
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h5 className={`font-bold text-sm ${isRevoked ? 'text-rose-800 line-through' : 'text-[#1E3A5F]'}`}>
@@ -407,13 +411,14 @@ export const RewardManager = ({ onOpenCreateReward, onEditReward, onOpenLockModa
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 font-semibold">
-                        {child?.avatar} {child?.name} • Emitido: {formatDateDisplay(coupon.issuedDate)} •{' '}
+                      <p className="text-[11px] text-slate-500 font-semibold flex items-center gap-1 flex-wrap">
+                        <AppIcon value={child?.avatar} fallback="🧒" size={14} />
+                        <span>{child?.name} • Emitido: {formatDateDisplay(coupon.issuedDate)} •{' '}
                         {coupon.origin === 'auto_liquidation'
                           ? `Auto-canje (${coupon.pointsSpent} pts)`
                           : coupon.origin === 'parent_gift'
                           ? `Otorgado por ${coupon.issuedBy}`
-                          : `Canjeado (${coupon.pointsSpent} pts)`}
+                          : `Canjeado (${coupon.pointsSpent} pts)`}</span>
                       </p>
                       {coupon.lockedUntil && isActive && (
                         <p className="text-[10px] font-bold text-amber-700">

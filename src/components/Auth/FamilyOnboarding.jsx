@@ -2,9 +2,8 @@ import React, { useState } from 'react';
 import { Home, Lock, Users, CheckCircle2, ArrowRight, ArrowLeft, AlertCircle, Link2 } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { IconPicker } from '../Common/IconPicker';
 
-const AVATAR_OPTIONS = ['🦁', '🦄', '🐼', '🦊', '🚀', '⭐', '🐯', '🐬', '🦖', '⚽'];
-const TUTOR_AVATARS = ['👨', '👩', '🧑', '👵', '👴'];
 const COLOR_OPTIONS = [
   { label: 'Ámbar', hex: '#F59E0B', bg: '#FEF3C7', border: '#FDE68A' },
   { label: 'Rosa', hex: '#EC4899', bg: '#FCE7F3', border: '#FBCFE8' },
@@ -260,25 +259,13 @@ export const FamilyOnboarding = ({
                   />
                 </div>
 
-                <div>
-                  <span className="block text-xs font-extrabold text-[#1E3A5F] mb-1.5 uppercase">
-                    Tu avatar
-                  </span>
-                  <div className="flex gap-2">
-                    {TUTOR_AVATARS.map(av => (
-                      <button
-                        key={av}
-                        type="button"
-                        onClick={() => setTutorAvatar(av)}
-                        className={`w-11 h-11 rounded-full text-2xl flex items-center justify-center border-2 transition ${
-                          tutorAvatar === av ? 'border-[#1E3A5F] bg-sky-100 scale-110' : 'border-slate-200 bg-white'
-                        }`}
-                      >
-                        {av}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <IconPicker
+                  scope="avatar_tutor"
+                  value={tutorAvatar}
+                  onChange={setTutorAvatar}
+                  label="Tu avatar"
+                  compact
+                />
               </>
             )}
 
@@ -361,23 +348,13 @@ export const FamilyOnboarding = ({
                       />
                     </div>
 
-                    <div>
-                      <span className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">Avatar</span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {AVATAR_OPTIONS.map(av => (
-                          <button
-                            key={av}
-                            type="button"
-                            onClick={() => setChildAvatar(av)}
-                            className={`w-10 h-10 rounded-full text-xl flex items-center justify-center border-2 transition ${
-                              childAvatar === av ? 'border-[#1E3A5F] bg-blue-100 scale-110' : 'border-slate-200 bg-white'
-                            }`}
-                          >
-                            {av}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <IconPicker
+                      scope="avatar_child"
+                      value={childAvatar}
+                      onChange={setChildAvatar}
+                      label="Avatar"
+                      compact
+                    />
 
                     <div className="flex items-center justify-between gap-4">
                       <div>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { AppIcon } from '../Common/AppIcon';
 import { Key, Plus, Trash2, RotateCcw, Check, Cloud, LogOut, Home, Link2 } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
@@ -177,7 +178,7 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor, onOpenInvite
                   className="w-11 h-11 rounded-full flex items-center justify-center text-2xl border-2 shadow-sm"
                   style={{ backgroundColor: child.bgColor, borderColor: child.colorTheme }}
                 >
-                  {child.avatar}
+                  <AppIcon value={child.avatar} fallback="🧒" size={30} />
                 </div>
                 <div>
                   <h4 className="font-bold text-sm text-[#1E3A5F]">
@@ -245,7 +246,7 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor, onOpenInvite
               className="flex items-center justify-between p-3 rounded-squircle-sm bg-slate-50 border border-slate-200 text-xs"
             >
               <div className="flex items-center gap-3">
-                <span className="text-2xl">{tutor.avatar || '👤'}</span>
+                <AppIcon value={tutor.avatar} fallback="👤" size={30} />
                 <div>
                   <h4 className="font-bold text-sm text-[#1E3A5F]">
                     {tutor.name}

@@ -40,6 +40,7 @@
 - [x] `TASK-REW-12`: Renombrar solicitudes en `ApprovalsHub.jsx` a `"Solicitudes de Canje por Cupones"` / `"Autorizar Cupón 🎟️"` y añadir confirmación amigable (`ConfirmActionModal`) en `KidRewardStore.jsx` antes de apartar puntos. (`[REQ-REW-006]`, `[REQ-REW-007]`)
 - [x] `TASK-REW-13`: En Modo Padres (Cartera de Cupones), mantener opción equilibrada: modal de confirmación + toast `Deshacer` en `Eliminar Cupón` (añadiendo `restoreRevokedCoupon` append-only en `AppContext.jsx`), y ejecución directa + toast `Deshacer` en `Marcar Utilizado` y `Revertir` (preservando `usedAt`/`usedBy` originales al deshacer). (`[REQ-REW-009]`)
 - [x] `TASK-REW-14`: En Modo Niños (`KidRewardStore.jsx`), ampliar `"Mis Cupones Ganados"` en solo lectura con selector de fecha (`hoy` por defecto, flechas `<`/`>`, `<input type="date" max={todayStr}>`, botón `Hoy`) para mostrar activos + utilizados + eliminados del día actual y eventos sin duplicados en días anteriores, diferenciándolo explícitamente de `KidCalendarAchievements.jsx`. (`[REQ-REW-009]`, `[REQ-CAL-007]`)
+- [x] `TASK-REW-15`: Integrar `IconPicker` (`scope="reward"`) en `RewardEditorModal.jsx`, `<AppIcon />` en tienda/gestión/cupones y `getIconLabel` en `<select>` de `AutoLiquidationModal.jsx` y `RevokeTaskModal.jsx`. (`[REQ-REW-002]`)
 
 ---
 

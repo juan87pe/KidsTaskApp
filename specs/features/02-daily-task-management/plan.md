@@ -31,6 +31,7 @@
 - [x] `TASK-TASK-10`: Añadir toast `Deshacer` de 6 s al aprobar directamente en `ChildDailyControlView.jsx` (`revertDirectApproval` append-only en `AppContext.jsx`) y opción `"Fue aprobada por error"` (`resolution: 'approved_by_error'`) en `RevokeTaskModal.jsx` para devolver la tarea a `pending` hoy o `missed` en historial sin marcarla como mal realizada/incompleta. (`[REQ-TASK-005]`, `[REQ-CAL-004]`)
 - [x] `TASK-TASK-11`: Reenviar props (`...props`) en `GlassCard.jsx` y reparar arrastre con asa de 6 puntos (`GripVertical`, `dataTransfer`, `onDragEnd`, resaltado de destino) en `ChildDailyControlView.jsx`; añadir insignia `⚡ Solo hoy (Efímera)` / `⚡ Solo hoy` para tareas rápidas únicas (`isEphemeral: true` o `!masterTaskId && !isRepairTask`) en `QuickTaskModal.jsx`, `AppContext.jsx`, `ChildDailyControlView.jsx` y `KidDashboard.jsx`. (`[REQ-TASK-002]`, `[REQ-TASK-015]`)
 - [x] `TASK-TASK-12`: Añadir confirmación amigable (`ConfirmActionModal`) en `¡Ya la hice! 🚀` e insignia clara sin botón de re-marcar para tareas `incomplete_revoked` (`Ver reparación` / `Incompleta` + motivo parental) en `KidDashboard.jsx`. (`[REQ-TASK-004]`, `[REQ-CAL-004]`)
+- [x] `TASK-TASK-13`: Integrar `IconPicker` compacto (`scope="task"`) en `QuickTaskModal.jsx` y renderizar iconos/avatares con `<AppIcon />` en `KidDashboard.jsx`, `ChildDailyControlView.jsx` y `ApprovalsHub.jsx`. (`[REQ-TASK-015]`)
 
 ---
 

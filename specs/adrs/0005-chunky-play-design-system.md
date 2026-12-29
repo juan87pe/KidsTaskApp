@@ -33,7 +33,9 @@ Se adopta el **Sistema de Diseño Visual "Kindred Play"**:
 3. **Contenedores Squircle Glass (`GlassCard`):**
    - Radios pronunciados (`rounded-2xl` a `rounded-3xl`), fondo blanco semitransparente con borde sutil.
 4. **Iconografía Exclusiva Vectorial:**
-   - Uso de `lucide-react` para garantizar escalabilidad, carga ligera y legalidad de uso.
+   - Uso de `lucide-react` para controles de interfaz (botones, flechas, candados, alertas) para garantizar escalabilidad, carga ligera y legalidad de uso.
+   - Uso de un **banco propio de 235 ilustraciones SVG estilo *Kindred Play*** (`src/assets/iconBank/`, `viewBox="0 0 64 64"`, contornos `#1E3A5F` redondeados y rellenos pastel vibrantes) organizado en 5 ámbitos (`task`: 87, `reward`: 72, `routine`: 18, `avatar_child`: 42, `avatar_tutor`: 16) y categorías, con 2–3 variantes de diseño por elemento, buscador por texto y pestaña **Recientes** en caché local (`localStorage`). El bundler separa el banco en su propio chunk (`icon-bank`) sin afectar la caché PWA.
+   - **Persistencia Ligera y Retrocompatible:** Las entidades guardan únicamente un identificador corto (`svg:<id>`) en `iconSvg`, `avatar` o `icon` —nunca XML `<svg>` crudo— para proteger el límite de 1 MiB de Firestore. El componente `<AppIcon />` renderiza cualquier `svg:<id>` o mantiene el emoji/texto previo como *fallback* retrocompatible.
 
 ---
 

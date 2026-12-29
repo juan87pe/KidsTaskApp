@@ -1,6 +1,7 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { Shield, Sparkles, Star, Users, ArrowRight } from 'lucide-react';
+import { AppIcon } from '../Common/AppIcon';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 
@@ -54,7 +55,7 @@ export const ProfileSelector = () => {
                     className="w-16 h-16 rounded-full flex items-center justify-center text-3xl border-4 bg-white shadow-md"
                     style={{ borderColor: child.colorTheme }}
                   >
-                    {child.avatar}
+                    <AppIcon value={child.avatar} fallback="⭐" size={44} />
                   </div>
 
                   <div>

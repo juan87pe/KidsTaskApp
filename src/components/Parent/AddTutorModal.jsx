@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
+import { IconPicker } from '../Common/IconPicker';
 import { useApp } from '../../context/AppContext';
 
 export const AddTutorModal = ({ isOpen, onClose }) => {
@@ -57,25 +58,13 @@ export const AddTutorModal = ({ isOpen, onClose }) => {
           />
         </div>
 
-        <div>
-          <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">
-            Icono:
-          </label>
-          <div className="flex gap-2">
-            {['👨', '👩', '👵', '👴', '🧑'].map(ic => (
-              <button
-                key={ic}
-                type="button"
-                onClick={() => setAvatar(ic)}
-                className={`w-10 h-10 rounded-full text-xl flex items-center justify-center border-2 transition ${
-                  avatar === ic ? 'border-sky-500 bg-sky-100 scale-110 shadow-sm' : 'border-slate-200 bg-white'
-                }`}
-              >
-                {ic}
-              </button>
-            ))}
-          </div>
-        </div>
+        <IconPicker
+          scope="avatar_tutor"
+          value={avatar}
+          onChange={setAvatar}
+          label="Avatar del Tutor:"
+          compact
+        />
 
         <div>
           <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1 uppercase">

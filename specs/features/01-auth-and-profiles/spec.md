@@ -24,10 +24,10 @@
 - **SI** el usuario introduce una combinación de 4 dígitos que no coincide con `family.masterPinHash`, **ENTONCES** el sistema deberá activar una animación de sacudida (*shake feedback*), limpiar los dígitos ingresados, incrementar el contador persistido de intentos fallidos y aplicar un bloqueo temporal exponencial tras 3 fallos consecutivos (`30s -> 120s -> 300s`).
 
 ### [REQ-AUTH-006] Alta de Nuevo Hijo
-- **CUANDO** un padre autenticado (`activeRole === 'parent'`) complete el formulario `AddChildModal` con nombre, avatar, tema de color y saldo inicial (admitiendo `0`), el sistema deberá persistir el nuevo registro en `children`, preservando el color seleccionado (`bgColor`, `borderColor`) y generando asiento de apertura en `transactions` únicamente si el saldo inicial es mayor que `0`.
+- **CUANDO** un padre autenticado (`activeRole === 'parent'`) complete el formulario `AddChildModal` con nombre, avatar (seleccionado mediante `IconPicker` en ámbito `avatar_child` guardando clave corta `svg:<id>` o emoji retrocompatible), tema de color y saldo inicial (admitiendo `0`), el sistema deberá persistir el nuevo registro en `children`, preservando el color seleccionado (`bgColor`, `borderColor`) y generando asiento de apertura en `transactions` únicamente si el saldo inicial es mayor que `0`.
 
 ### [REQ-AUTH-007] Gestión Multi-Tutor
-- **CUANDO** un padre autenticado agregue un nuevo tutor desde `AddTutorModal` con nombre y rol (`'admin' | 'tutor'`), el sistema deberá registrar el nuevo tutor en `tutors`.
+- **CUANDO** un padre autenticado agregue un nuevo tutor desde `AddTutorModal` con nombre, avatar (`IconPicker` en ámbito `avatar_tutor` con clave corta `svg:<id>` o emoji) y rol (`'admin' | 'tutor'`), el sistema deberá registrar el nuevo tutor en `tutors`.
 
 ### [REQ-AUTH-008] Actualización de PIN Maestro y Nombre de Familia
 - **CUANDO** un padre autenticado confirme el cambio de PIN maestro o nombre del hogar en `HouseholdSettings`, el sistema deberá calcular y persistir el nuevo `family.masterPinHash`, `family.masterPinSalt` y `family.name`, exigiendo el nuevo PIN en el siguiente acceso.
