@@ -185,16 +185,8 @@ export const PinGateModal = () => {
           </button>
         </div>
 
-        {/* Biometric Recovery Option [REQ-AUTH-009] */}
-        {!isResetMode ? (
-          <button
-            onClick={handleBiometricUnlock}
-            className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline transition"
-          >
-            <Fingerprint size={16} />
-            <span>¿Olvidaste tu PIN? Desbloquear con Huella</span>
-          </button>
-        ) : (
+        {/* Solo opción de PIN habilitada [REQ-AUTH-003] [REQ-AUTH-009] */}
+        {isResetMode && (
           <button
             onClick={() => { setIsResetMode(false); setPin(''); }}
             className="mt-4 text-xs font-semibold text-slate-400 hover:text-slate-600 underline"

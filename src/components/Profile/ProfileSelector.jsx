@@ -32,7 +32,15 @@ export const ProfileSelector = () => {
             Espacio de los Niños
           </p>
           
-          {data.children.map(child => (
+          {data.children.length === 0 ? (
+            <GlassCard className="p-5 text-center border-2 border-dashed border-slate-300 bg-white/80">
+              <p className="text-sm font-bold text-[#1E3A5F]">Aún no hay perfiles de niños</p>
+              <p className="text-xs font-medium text-slate-500 mt-1">
+                Ingresa al Panel de Padres con tu PIN para registrar al primer hijo y crear sus tareas.
+              </p>
+            </GlassCard>
+          ) : (
+            data.children.map(child => (
             <GlassCard
               key={child.id}
               onClick={() => selectChildProfile(child.id)}
@@ -68,7 +76,8 @@ export const ProfileSelector = () => {
                 </div>
               </div>
             </GlassCard>
-          ))}
+            ))
+          )}
         </div>
 
         {/* Parent Mode Gate Card */}

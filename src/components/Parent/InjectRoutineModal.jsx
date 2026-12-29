@@ -4,16 +4,18 @@ import { ChunkyButton } from '../Common/ChunkyButton';
 import { ScheduleModePicker } from './ScheduleModePicker';
 import { useApp } from '../../context/AppContext';
 import { Check } from 'lucide-react';
+import { shiftDateStr } from '../../utils/dateFormat';
 
 export const InjectRoutineModal = ({ isOpen, onClose, targetChildId, onTriggerDuplicateModal, initialRoutineId }) => {
   const { data, checkDuplicatesForRoutine, injectRoutine, shouldScheduleApplyOnDate, getTodayStr } = useApp();
+  const todayDefault = getTodayStr ? getTodayStr() : new Date().toISOString().slice(0, 10);
   const [selectedRoutineId, setSelectedRoutineId] = useState(initialRoutineId || data.masterRoutines[0]?.id || '');
-  const [selectedChildId, setSelectedChildId] = useState(targetChildId || data.children[0]?.id || 'child-mateo');
+  const [selectedChildId, setSelectedChildId] = useState(targetChildId || data.children[0]?.id || '');
   const [scheduleType, setScheduleType] = useState('today');
   const [selectedDays, setSelectedDays] = useState([]);
-  const [specificDate, setSpecificDate] = useState('2026-08-30');
-  const [startDate, setStartDate] = useState('2026-08-30');
-  const [endDate, setEndDate] = useState('2026-09-05');
+  const [specificDate, setSpecificDate] = useState(todayDefault);
+  const [startDate, setStartDate] = useState(todayDefault);
+  const [endDate, setEndDate] = useState(() => shiftDateStr(todayDefault, 6));
 
   useEffect(() => {
     if (!isOpen) return;

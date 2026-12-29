@@ -164,7 +164,7 @@ export const ParentCalendarAudit = () => {
       });
     }
   };
-  const dayData = history[selectedDate]?.[targetChild.id];
+  const dayData = targetChild ? history[selectedDate]?.[targetChild.id] : null;
   const allScheduledTasks = data.scheduledTasks || [];
 
   const isToday = selectedDate === todayStr;
@@ -172,19 +172,19 @@ export const ParentCalendarAudit = () => {
   const isPast = selectedDate < todayStr;
 
   // Tareas en vivo si es el día actual
-  const todayTasks = isToday
+  const todayTasks = isToday && targetChild
     ? (data.todayAssignments || [])
         .filter(a => a.childId === targetChild.id)
         .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0))
     : [];
 
   // Tareas preprogramadas puntuales para el día futuro seleccionado
-  const scheduledForSelected = allScheduledTasks.filter(
-    st => st.childId === targetChild.id && st.date === selectedDate
-  );
+  const scheduledForSelected = targetChild
+    ? allScheduledTasks.filter(st => st.childId === targetChild.id && st.date === selectedDate)
+    : [];
 
   // Vista previa de tareas recurrentes del catálogo que aplican a esa fecha futura
-  const recurringForSelected = isFuture
+  const recurringForSelected = isFuture && targetChild
     ? (data.masterTasks || [])
         .map(mt => {
           const rule = (mt.assignedChildren || []).find(ac => (ac.childId || ac) === targetChild.id);
@@ -230,6 +230,19 @@ export const ParentCalendarAudit = () => {
     setScheduleFeedback(`Rutina "${routine.title}" (${steps.length} tareas) programada para ${formatDateDisplay(selectedDate)}.`);
     setQuickPickerMode(null);
   };
+
+  if (!targetChild) {
+    return (
+      <div className="max-w-2xl mx-auto pb-24">
+        <GlassCard className="p-6 text-center border-2 border-dashed border-slate-300 space-y-2">
+          <h2 className="text-lg font-extrabold text-[#1E3A5F]">Sin hijos registrados</h2>
+          <p className="text-xs font-semibold text-slate-500">
+            Agrega tu primer hijo en Ajustes del Hogar para consultar su calendario y progreso.
+          </p>
+        </GlassCard>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto pb-24 select-none">

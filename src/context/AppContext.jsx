@@ -1,6 +1,26 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import { INITIAL_DATA } from '../data/initialData';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut as firebaseSignOut
+} from 'firebase/auth';
+import {
+  arrayUnion,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch
+} from 'firebase/firestore';
+import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
+import { INITIAL_DATA, createEmptyHouseholdState } from '../data/initialData';
 import { generateSalt, hashPin, verifyPinHash } from '../utils/pinCrypto';
 import {
   calculateLevelFromTasks,
@@ -16,7 +36,47 @@ const AppContext = createContext();
 
 const STORAGE_KEY = 'kidstaskapp_state_v1';
 const LOCKOUT_STORAGE_KEY = 'kidstaskapp_pin_lockout_v1';
+const PENDING_INVITE_KEY = 'kidstaskapp_pending_invite_v1';
 const BACKOFF_SECONDS = [30, 120, 300];
+const IS_TEST_ENV = import.meta.env.MODE === 'test';
+
+function readInitialInviteCode() {
+  if (typeof window === 'undefined') return '';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = (params.get('invite') || '').trim().toUpperCase();
+    if (/^[A-Z0-9-]{4,32}$/.test(fromUrl)) {
+      sessionStorage.setItem(PENDING_INVITE_KEY, fromUrl);
+      return fromUrl;
+    }
+    return (sessionStorage.getItem(PENDING_INVITE_KEY) || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
+function generateInviteCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i += 1) {
+    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `KIDS-${suffix}`;
+}
+
+function stripUndefinedDeep(value) {
+  if (Array.isArray(value)) return value.map(stripUndefinedDeep);
+  if (value && typeof value === 'object') {
+    const clean = {};
+    Object.keys(value).forEach((key) => {
+      if (value[key] !== undefined) {
+        clean[key] = stripUndefinedDeep(value[key]);
+      }
+    });
+    return clean;
+  }
+  return value;
+}
 
 function getTodayStr() {
   const now = new Date();
@@ -45,7 +105,7 @@ function saveLockoutState(state) {
 }
 
 export const AppProvider = ({ children }) => {
-  const [data, setData] = useState(() => {
+  const readLocalSavedState = () => {
     try {
       const local = localStorage.getItem(STORAGE_KEY);
       if (local) {
@@ -63,24 +123,56 @@ export const AppProvider = ({ children }) => {
         };
       }
     } catch (e) {
-      console.warn('Failed reading localStorage, using initial seed data', e);
+      console.warn('Failed reading localStorage', e);
+    }
+    return null;
+  };
+
+  const [data, setData] = useState(() => {
+    const localSaved = readLocalSavedState();
+    if (localSaved) {
+      if (IS_TEST_ENV || localSaved.family?.onboardingCompleted) {
+        return localSaved;
+      }
     }
     const todayStr = getTodayStr();
-    const pointsRule = INITIAL_DATA.family?.pointsRule || 'continuous';
-    return {
-      ...INITIAL_DATA,
-      coupons: INITIAL_DATA.coupons || [],
-      scheduledTasks: INITIAL_DATA.scheduledTasks || [],
-      lastResetDate: INITIAL_DATA.lastResetDate || todayStr,
-      children: INITIAL_DATA.children.map(c =>
-        projectChildFromLedger(c, INITIAL_DATA.transactions, pointsRule, todayStr)
-      )
-    };
+    if (IS_TEST_ENV) {
+      const pointsRule = INITIAL_DATA.family?.pointsRule || 'continuous';
+      return {
+        ...INITIAL_DATA,
+        coupons: INITIAL_DATA.coupons || [],
+        scheduledTasks: INITIAL_DATA.scheduledTasks || [],
+        lastResetDate: INITIAL_DATA.lastResetDate || todayStr,
+        children: INITIAL_DATA.children.map(c =>
+          projectChildFromLedger(c, INITIAL_DATA.transactions, pointsRule, todayStr)
+        )
+      };
+    }
+    return createEmptyHouseholdState({ todayStr });
   });
+
+  // Cloud / Auth / Onboarding state
+  const [authUser, setAuthUser] = useState(null);
+  const [authError, setAuthError] = useState('');
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [cloudFamilyId, setCloudFamilyId] = useState(null);
+  const [pendingInviteCode, setPendingInviteCode] = useState(() => readInitialInviteCode());
+  const [familyInvites, setFamilyInvites] = useState([]);
+  const [authMode, setAuthMode] = useState(() => {
+    if (IS_TEST_ENV) return 'ready';
+    if (isFirebaseConfigured) return 'loading';
+    const localSaved = readLocalSavedState();
+    return localSaved?.family?.onboardingCompleted ? 'ready' : 'auth';
+  });
+
+  const lastCloudJsonRef = useRef('');
+  const cloudSyncTimerRef = useRef(null);
+  const familyUnsubRef = useRef(null);
+  const usingLocalModeRef = useRef(false);
 
   // Navigation & Role State ('profile_select' | 'child' | 'parent')
   const [activeRole, setActiveRole] = useState('profile_select');
-  const [activeChildId, setActiveChildId] = useState('child-mateo');
+  const [activeChildId, setActiveChildId] = useState(() => (IS_TEST_ENV ? 'child-mateo' : null));
   const [activeParentTab, setActiveParentTab] = useState('parent_dash');
   const [activeKidTab, setActiveKidTab] = useState('kid_home');
 
@@ -88,7 +180,7 @@ export const AppProvider = ({ children }) => {
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [pinCallbackTarget, setPinCallbackTarget] = useState(null);
   const [selectedCalendarDate, setSelectedCalendarDate] = useState(null);
-  const [activeChildControlId, setActiveChildControlId] = useState('child-mateo');
+  const [activeChildControlId, setActiveChildControlId] = useState(() => (IS_TEST_ENV ? 'child-mateo' : null));
   const [pinLockout, setPinLockout] = useState(() => loadLockoutState());
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
@@ -163,19 +255,468 @@ export const AppProvider = ({ children }) => {
     };
   }, [data.family?.masterPinHash, data.family?.masterPin]);
 
-  // Sync to localStorage
+  // Keep selected child ids valid whenever children list changes
   useEffect(() => {
+    const firstId = data.children[0]?.id || null;
+    if (!firstId) {
+      if (activeChildId !== null) setActiveChildId(null);
+      if (activeChildControlId !== null) setActiveChildControlId(null);
+      return;
+    }
+    if (!data.children.some(c => c.id === activeChildId)) {
+      setActiveChildId(firstId);
+    }
+    if (!data.children.some(c => c.id === activeChildControlId)) {
+      setActiveChildControlId(firstId);
+    }
+  }, [data.children, activeChildId, activeChildControlId]);
+
+  // Subscribe to a Firestore family document
+  const subscribeToFamily = useCallback((familyId) => {
+    if (!db || !familyId) return;
+    if (familyUnsubRef.current) {
+      familyUnsubRef.current();
+      familyUnsubRef.current = null;
+    }
+    setCloudFamilyId(familyId);
+    const famRef = doc(db, 'families', familyId);
+    familyUnsubRef.current = onSnapshot(
+      famRef,
+      (snap) => {
+        if (!snap.exists()) {
+          setAuthMode('onboarding');
+          return;
+        }
+        const remote = snap.data();
+        const serialized = JSON.stringify(remote);
+        if (serialized !== lastCloudJsonRef.current) {
+          lastCloudJsonRef.current = serialized;
+          const todayStr = getTodayStr();
+          const pointsRule = remote.family?.pointsRule || 'continuous';
+          const transactions = remote.transactions || [];
+          const normalized = {
+            ...remote,
+            coupons: remote.coupons || [],
+            scheduledTasks: remote.scheduledTasks || [],
+            children: (remote.children || []).map(c =>
+              projectChildFromLedger(c, transactions, pointsRule, todayStr)
+            )
+          };
+          setData(normalized);
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+          } catch {
+            // ignore
+          }
+        }
+        setAuthMode('ready');
+      },
+      (err) => {
+        console.error('Error sincronizando Firestore:', err);
+        setAuthError('No se pudo sincronizar con la nube. Verifica tu conexión o las reglas de Firestore.');
+      }
+    );
+  }, []);
+
+  // Listen to Firebase Auth state changes
+  useEffect(() => {
+    if (IS_TEST_ENV || !isFirebaseConfigured || !auth) return undefined;
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      if (familyUnsubRef.current) {
+        familyUnsubRef.current();
+        familyUnsubRef.current = null;
+      }
+      setAuthError('');
+      if (!user) {
+        setAuthUser(null);
+        setCloudFamilyId(null);
+        if (usingLocalModeRef.current) {
+          const localSaved = readLocalSavedState();
+          setAuthMode(localSaved?.family?.onboardingCompleted ? 'ready' : 'onboarding');
+        } else {
+          setAuthMode('auth');
+        }
+        return;
+      }
+      usingLocalModeRef.current = false;
+      setAuthUser({
+        uid: user.uid,
+        email: user.email || '',
+        displayName: user.displayName || '',
+        photoURL: user.photoURL || ''
+      });
+      try {
+        const userSnap = await getDoc(doc(db, 'users', user.uid));
+        if (userSnap.exists() && userSnap.data()?.familyId) {
+          subscribeToFamily(userSnap.data().familyId);
+        } else {
+          setAuthMode('onboarding');
+        }
+      } catch (err) {
+        console.error('Error consultando usuario en Firestore:', err);
+        setAuthError('No se pudo consultar tu cuenta en Firestore. Revisa tus reglas de seguridad.');
+        setAuthMode('onboarding');
+      }
+    });
+    return () => {
+      unsub();
+      if (familyUnsubRef.current) {
+        familyUnsubRef.current();
+        familyUnsubRef.current = null;
+      }
+      if (cloudSyncTimerRef.current) {
+        clearTimeout(cloudSyncTimerRef.current);
+      }
+    };
+  }, [subscribeToFamily]);
+
+  // Sync to localStorage (only once ready in prod, always in test)
+  useEffect(() => {
+    if (!IS_TEST_ENV && authMode !== 'ready') return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     } catch (e) {
       console.error('Error saving state', e);
     }
-  }, [data]);
+  }, [data, authMode]);
+
+  // Sync to Cloud Firestore when ready and authenticated
+  useEffect(() => {
+    if (IS_TEST_ENV || !isFirebaseConfigured || !db || !authUser || !cloudFamilyId || authMode !== 'ready') {
+      return undefined;
+    }
+    const cleanPayload = stripUndefinedDeep(data);
+    const serialized = JSON.stringify(cleanPayload);
+    if (serialized === lastCloudJsonRef.current) return undefined;
+    if (cloudSyncTimerRef.current) clearTimeout(cloudSyncTimerRef.current);
+    cloudSyncTimerRef.current = setTimeout(() => {
+      lastCloudJsonRef.current = serialized;
+      setDoc(doc(db, 'families', cloudFamilyId), cleanPayload).catch((err) => {
+        console.error('Error guardando en Firestore:', err);
+        lastCloudJsonRef.current = '';
+      });
+    }, 250);
+    return () => {
+      if (cloudSyncTimerRef.current) clearTimeout(cloudSyncTimerRef.current);
+    };
+  }, [data, authUser, cloudFamilyId, authMode]);
+
+  // Google Sign-In handler
+  const signInWithGoogle = async () => {
+    if (!isFirebaseConfigured || !auth || !googleProvider) {
+      return { ok: false, error: 'Firebase aún no está configurado en este entorno.' };
+    }
+    setAuthError('');
+    setIsSigningIn(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      return { ok: true };
+    } catch (err) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return { ok: true };
+        } catch (redirectErr) {
+          const msg = redirectErr?.message || 'No se pudo iniciar sesión con Google.';
+          setAuthError(msg);
+          return { ok: false, error: msg };
+        }
+      }
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return { ok: false, error: '' };
+      }
+      const msg = code === 'auth/unauthorized-domain'
+        ? 'Este dominio no está autorizado en Firebase Auth. Agrégalo en Authentication > Settings > Authorized domains.'
+        : (err?.message || 'Error al iniciar sesión con Google.');
+      setAuthError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const startLocalMode = () => {
+    usingLocalModeRef.current = true;
+    const localSaved = readLocalSavedState();
+    if (localSaved?.family?.onboardingCompleted) {
+      setData(localSaved);
+      setAuthMode('ready');
+    } else {
+      setAuthMode('onboarding');
+    }
+  };
+
+  const signOutUser = async () => {
+    if (familyUnsubRef.current) {
+      familyUnsubRef.current();
+      familyUnsubRef.current = null;
+    }
+    if (cloudSyncTimerRef.current) {
+      clearTimeout(cloudSyncTimerRef.current);
+      cloudSyncTimerRef.current = null;
+    }
+    lastCloudJsonRef.current = '';
+    setCloudFamilyId(null);
+    usingLocalModeRef.current = false;
+    setActiveRole('profile_select');
+    if (isFirebaseConfigured && auth && authUser) {
+      try {
+        await firebaseSignOut(auth);
+      } catch {
+        // ignore
+      }
+    }
+    setAuthUser(null);
+    setAuthMode('auth');
+  };
+
+  const completeOnboarding = async ({
+    familyName,
+    tutorName,
+    tutorAvatar,
+    tutorEmail,
+    pin,
+    pointsRule = 'continuous',
+    firstChild = null
+  }) => {
+    if (!/^\d{4}$/.test(String(pin || ''))) {
+      return { ok: false, error: 'El PIN debe tener exactamente 4 dígitos.' };
+    }
+    const salt = generateSalt();
+    const digest = await hashPin(pin, salt);
+    const todayStr = getTodayStr();
+    const familyId = `fam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const newState = createEmptyHouseholdState({
+      familyId,
+      familyName,
+      ownerUid: authUser?.uid || null,
+      tutorName,
+      tutorEmail: tutorEmail || authUser?.email || '',
+      tutorAvatar,
+      authProvider: authUser ? 'google' : 'local',
+      pointsRule,
+      masterPinHash: digest,
+      masterPinSalt: salt,
+      firstChild,
+      todayStr
+    });
+    const finalized = {
+      ...newState,
+      family: {
+        ...newState.family,
+        onboardingCompleted: true
+      }
+    };
+
+    if (isFirebaseConfigured && db && authUser) {
+      try {
+        const cleanPayload = stripUndefinedDeep(finalized);
+        await setDoc(doc(db, 'families', familyId), cleanPayload);
+        await setDoc(doc(db, 'users', authUser.uid), {
+          familyId,
+          email: authUser.email || '',
+          displayName: tutorName || authUser.displayName || '',
+          updatedAt: new Date().toISOString()
+        });
+        lastCloudJsonRef.current = JSON.stringify(cleanPayload);
+        subscribeToFamily(familyId);
+      } catch (err) {
+        console.error('Error creando familia en Firestore:', err);
+        return { ok: false, error: 'No se pudo guardar tu familia en Firebase. Verifica tu conexión y las reglas de Firestore.' };
+      }
+    }
+
+    setData(finalized);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(finalized));
+    } catch {
+      // ignore
+    }
+    if (finalized.children[0]?.id) {
+      setActiveChildId(finalized.children[0].id);
+      setActiveChildControlId(finalized.children[0].id);
+    }
+    setAuthMode('ready');
+    setActiveRole('parent');
+    setActiveParentTab('parent_dash');
+    return { ok: true };
+  };
+
+  // ----------------------------------------------------
+  // CO-PARENT INVITATIONS (Gmail + Unique Code) [REQ-AUTH-012]
+  // ----------------------------------------------------
+  const clearPendingInviteCode = () => {
+    setPendingInviteCode('');
+    try {
+      sessionStorage.removeItem(PENDING_INVITE_KEY);
+      if (typeof window !== 'undefined' && window.location.search.includes('invite=')) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('invite');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const loadFamilyInvites = useCallback(async () => {
+    if (IS_TEST_ENV || !isFirebaseConfigured || !db || !authUser || !cloudFamilyId) return [];
+    try {
+      const q = query(collection(db, 'invites'), where('createdByUid', '==', authUser.uid));
+      const snap = await getDocs(q);
+      const list = snap.docs
+        .map(d => ({ code: d.id, ...d.data() }))
+        .filter(inv => inv.familyId === cloudFamilyId)
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      setFamilyInvites(list);
+      return list;
+    } catch (err) {
+      console.error('Error cargando invitaciones:', err);
+      return [];
+    }
+  }, [authUser, cloudFamilyId]);
+
+  const createFamilyInvite = async ({ email, role = 'admin' }) => {
+    if (activeRole !== 'parent') {
+      return { ok: false, error: 'Se requiere Modo Padres para invitar tutores.' };
+    }
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return { ok: false, error: 'Ingresa un correo de Google válido.' };
+    }
+    if (!isFirebaseConfigured || !db || !authUser || !cloudFamilyId) {
+      return { ok: false, error: 'Inicia sesión con Google en la nube para enviar invitaciones multidispositivo.' };
+    }
+    if (data.family?.ownerUid && data.family.ownerUid !== authUser.uid) {
+      return { ok: false, error: 'Solo el creador principal del hogar puede generar invitaciones.' };
+    }
+
+    const code = generateInviteCode();
+    const now = new Date();
+    const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const normalizedRole = role === 'tutor' ? 'tutor' : 'admin';
+    const invitePayload = {
+      familyId: cloudFamilyId,
+      familyName: data.family?.name || 'Mi Familia',
+      invitedEmail: normalizedEmail,
+      role: normalizedRole,
+      createdByUid: authUser.uid,
+      createdByName: activeTutor?.name || authUser.displayName || 'Padre / Madre',
+      createdAt: now.toISOString(),
+      expiresAt: expires.toISOString(),
+      status: 'pending',
+      acceptedByUid: null,
+      acceptedAt: null
+    };
+
+    try {
+      await setDoc(doc(db, 'invites', code), invitePayload);
+      const created = { code, ...invitePayload };
+      setFamilyInvites(prev => [created, ...prev.filter(i => i.code !== code)]);
+      return { ok: true, invite: created };
+    } catch (err) {
+      console.error('Error creando invitación:', err);
+      return { ok: false, error: 'No se pudo guardar la invitación en Firebase. Verifica tu conexión.' };
+    }
+  };
+
+  const revokeFamilyInvite = async (code) => {
+    if (activeRole !== 'parent' || !isFirebaseConfigured || !db || !authUser) {
+      return { ok: false };
+    }
+    try {
+      await updateDoc(doc(db, 'invites', code), { status: 'revoked' });
+      setFamilyInvites(prev => prev.map(i => (i.code === code ? { ...i, status: 'revoked' } : i)));
+      return { ok: true };
+    } catch (err) {
+      console.error('Error revocando invitación:', err);
+      return { ok: false, error: 'No se pudo revocar la invitación.' };
+    }
+  };
+
+  const acceptFamilyInvite = async (rawCode) => {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!/^[A-Z0-9-]{4,32}$/.test(code)) {
+      return { ok: false, error: 'Código de invitación inválido (ej. KIDS-ABC123).' };
+    }
+    if (!isFirebaseConfigured || !db || !authUser) {
+      return { ok: false, error: 'Primero inicia sesión con la cuenta de Google invitada.' };
+    }
+    try {
+      const inviteRef = doc(db, 'invites', code);
+      const inviteSnap = await getDoc(inviteRef);
+      if (!inviteSnap.exists()) {
+        return { ok: false, error: 'No encontramos esa invitación o no corresponde a tu correo de Google.' };
+      }
+      const invite = inviteSnap.data();
+      if (invite.status !== 'pending') {
+        return { ok: false, error: 'Esta invitación ya fue utilizada o revocada.' };
+      }
+      if (invite.expiresAt && new Date(invite.expiresAt).getTime() < Date.now()) {
+        return { ok: false, error: 'Esta invitación ha expirado. Pide una nueva.' };
+      }
+      const userEmail = (authUser.email || '').trim().toLowerCase();
+      if (!userEmail || invite.invitedEmail !== userEmail) {
+        return {
+          ok: false,
+          error: `Esta invitación es para ${invite.invitedEmail}, pero iniciaste sesión con ${userEmail || 'otro correo'}.`
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      const famRef = doc(db, 'families', invite.familyId);
+      const displayName = (authUser.displayName || userEmail.split('@')[0] || 'Padre / Madre').slice(0, 100);
+      const newTutorEntry = {
+        id: `tutor-${authUser.uid}`,
+        familyId: invite.familyId,
+        uid: authUser.uid,
+        name: displayName,
+        role: invite.role === 'tutor' ? 'tutor' : 'admin',
+        email: userEmail,
+        avatar: '👤'
+      };
+
+      // Unión atómica SIN pre-leer families/{familyId} (el invitado aún no es miembro)
+      const batch = writeBatch(db);
+      batch.update(famRef, {
+        'family.memberUids': arrayUnion(authUser.uid),
+        'family.lastAcceptedInviteCode': code,
+        tutors: arrayUnion(newTutorEntry)
+      });
+      batch.update(inviteRef, {
+        status: 'accepted',
+        acceptedByUid: authUser.uid,
+        acceptedAt: nowIso
+      });
+      batch.set(doc(db, 'users', authUser.uid), {
+        familyId: invite.familyId,
+        email: authUser.email || '',
+        displayName,
+        updatedAt: nowIso
+      });
+
+      await batch.commit();
+      clearPendingInviteCode();
+      lastCloudJsonRef.current = '';
+      subscribeToFamily(invite.familyId);
+      setAuthMode('ready');
+      setActiveRole('parent');
+      setActiveParentTab('parent_dash');
+      return { ok: true };
+    } catch (err) {
+      console.error('Error aceptando invitación:', err);
+      return {
+        ok: false,
+        error: 'No se pudo aceptar la invitación. Verifica que iniciaste sesión con el correo exacto invitado.'
+      };
+    }
+  };
 
   // Helper getters
-  const activeChild = data.children.find(c => c.id === activeChildId) || data.children[0];
-  const controlChild = data.children.find(c => c.id === activeChildControlId) || data.children[0];
-  const activeTutor = data.tutors.find(t => t.id === data.family.activeTutorId) || data.tutors[0];
+  const activeChild = data.children.find(c => c.id === activeChildId) || data.children[0] || null;
+  const controlChild = data.children.find(c => c.id === activeChildControlId) || data.children[0] || null;
+  const activeTutor = data.tutors.find(t => t.id === data.family.activeTutorId) || data.tutors[0] || null;
 
   const triggerConfetti = () => {
     try {
@@ -288,7 +829,7 @@ export const AppProvider = ({ children }) => {
     try {
       const challenge = new Uint8Array(32);
       crypto.getRandomValues(challenge);
-      const userId = new TextEncoder().encode(data.family?.id || 'fam-rodriguez');
+      const userId = new TextEncoder().encode(data.family?.id || 'fam-local');
       const cred = await navigator.credentials.create({
         publicKey: {
           challenge,
@@ -3175,7 +3716,8 @@ export const AppProvider = ({ children }) => {
           children: prev.children.map(c => c.id === childData.id ? { ...c, ...childData } : c)
         };
       }
-      const initialPts = Math.max(0, Number(childData.currentPoints) || 50);
+      const rawPts = Number(childData.currentPoints);
+      const initialPts = Math.max(0, Number.isFinite(rawPts) ? rawPts : 0);
       const childId = `child-${Date.now()}`;
       const todayStr = getTodayStr();
       const newChild = {
@@ -3184,11 +3726,12 @@ export const AppProvider = ({ children }) => {
         familyId: prev.family?.id || 'fam-1',
         currentPoints: initialPts,
         totalPointsEarned: initialPts,
+        baseCompletedTasks: 0,
         level: calculateLevelFromPoints(initialPts),
         avatar: childData.avatar || '⭐',
         colorTheme: childData.colorTheme || '#3B82F6',
-        bgColor: '#EFF6FF',
-        borderColor: '#BFDBFE'
+        bgColor: childData.bgColor || '#EFF6FF',
+        borderColor: childData.borderColor || '#BFDBFE'
       };
       const seedTx = initialPts > 0
         ? [{
@@ -3364,14 +3907,41 @@ export const AppProvider = ({ children }) => {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LOCKOUT_STORAGE_KEY);
     const todayStr = getTodayStr();
-    setData(reconcileWithLedger({ ...INITIAL_DATA, lastResetDate: todayStr }, todayStr));
+    if (IS_TEST_ENV) {
+      setData(reconcileWithLedger({ ...INITIAL_DATA, lastResetDate: todayStr }, todayStr));
+      setActiveRole('profile_select');
+      return;
+    }
+    setData(createEmptyHouseholdState({
+      ownerUid: authUser?.uid || null,
+      tutorEmail: authUser?.email || '',
+      authProvider: authUser ? 'google' : 'local',
+      todayStr
+    }));
     setActiveRole('profile_select');
+    setAuthMode('onboarding');
   };
 
   return (
     <AppContext.Provider
       value={{
         data,
+        authMode,
+        authUser,
+        authError,
+        isSigningIn,
+        isFirebaseConfigured,
+        cloudFamilyId,
+        signInWithGoogle,
+        startLocalMode,
+        signOutUser,
+        completeOnboarding,
+        pendingInviteCode,
+        familyInvites,
+        loadFamilyInvites,
+        createFamilyInvite,
+        revokeFamilyInvite,
+        acceptFamilyInvite,
         activeRole,
         setActiveRole,
         activeChildId,

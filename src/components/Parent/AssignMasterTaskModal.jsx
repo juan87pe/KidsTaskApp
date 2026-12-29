@@ -4,20 +4,22 @@ import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
 import { Calendar, Check, Search } from 'lucide-react';
 import { ScheduleModePicker } from './ScheduleModePicker';
+import { shiftDateStr } from '../../utils/dateFormat';
 
 export const AssignMasterTaskModal = ({ isOpen, onClose, targetTask = null, targetChildId, onTriggerDuplicateModal }) => {
-  const { data, assignMasterTaskToChild, checkDuplicateForMasterTask } = useApp();
+  const { data, assignMasterTaskToChild, checkDuplicateForMasterTask, getTodayStr } = useApp();
+  const todayDefault = getTodayStr ? getTodayStr() : new Date().toISOString().slice(0, 10);
   const [selectedTaskId, setSelectedTaskId] = useState(targetTask?.id || data.masterTasks[0]?.id || '');
-  const [selectedChildId, setSelectedChildId] = useState(targetChildId || data.children[0]?.id || 'child-mateo');
+  const [selectedChildId, setSelectedChildId] = useState(targetChildId || data.children[0]?.id || '');
   const [scheduleType, setScheduleType] = useState('today'); // 'today' | 'daily' | 'weekly' | 'specific_date' | 'date_range'
   const [searchQuery, setSearchQuery] = useState('');
   
   // Weekly selection
   const [selectedDays, setSelectedDays] = useState([]);
   // Date and Range selection
-  const [specificDate, setSpecificDate] = useState('2026-08-30');
-  const [startDate, setStartDate] = useState('2026-08-30');
-  const [endDate, setEndDate] = useState('2026-09-05');
+  const [specificDate, setSpecificDate] = useState(todayDefault);
+  const [startDate, setStartDate] = useState(todayDefault);
+  const [endDate, setEndDate] = useState(() => shiftDateStr(todayDefault, 6));
 
   useEffect(() => {
     if (!isOpen) return;

@@ -1,0 +1,522 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Prototype rules for KidsTaskApp (Google Auth + single-doc family sync).
+    //
+    // Collection: users
+    // Document ID: {userId} (must match Firebase Auth UID)
+    // Fields:
+    //   - familyId: string (required, 1..128 chars, ^[a-zA-Z0-9_-]+$) - active family doc ID;
+    //       verified via existsAfter/getAfter that requester is in that family's memberUids
+    //   - email: string (required, <= 254 chars, valid email or empty string; must match token email when present)
+    //   - displayName: string (required, 0..100 chars)
+    //   - updatedAt: string (required, ISO 8601 date-time string, <= 40 chars)
+    // Access: Strictly owner-only (contains PII: email). No cross-user reads.
+    //
+    // Collection: families
+    // Document ID: {familyId} (1..128 chars, ^[a-zA-Z0-9_-]+$)
+    // Fields (strict allowlist matching specs/contracts/entities.schema.json + AppContext.jsx):
+    //   - family: map (required)
+    //       - id: string (required, == familyId, immutable on update)
+    //       - name: string (required, 1..120 chars)
+    //       - ownerUid: string (required, 1..128 chars; == request.auth.uid on create, immutable on update)
+    //       - memberUids: list<string> (required, 1..10 UIDs each 1..128 chars;
+    //           [request.auth.uid] on create; ownerUid must remain in list on update;
+    //           only ownerUid may modify memberUids on update)
+    //       - authProvider: string (required, 'google' | 'local', immutable on update)
+    //       - masterPinHash: string (optional, 1..128 chars; paired with masterPinSalt)
+    //       - masterPinSalt: string (optional, 1..128 chars; paired with masterPinHash)
+    //       - webAuthnCredentialId: string | null (optional, <= 2048 chars)
+    //       - pointsRule: string (required, 'continuous' | 'cumulative' | 'daily_reset' | 'weekly_reset')
+    //       - autoLiquidation: map (required, strict key allowlist with type/range/length bounds)
+    //       - activeTutorId: string | null (optional, <= 128 chars)
+    //       - lastAcceptedInviteCode: string | null (optional, 4..32 chars, ^[A-Z0-9-]+$;
+    //           used only to authorize atomic invite-acceptance joins via writeBatch)
+    //       - onboardingCompleted: bool (required)
+    //       - createdAt: string (required, ISO 8601 date-time string, <= 40 chars, immutable on update)
+    //       (NOTE: plaintext 'masterPin' is intentionally disallowed from Firestore.)
+    //   - tutors: list (required, <= 50 items)
+    //   - children: list (required, <= 50 items)
+    //   - masterTasks: list (required, <= 500 items)
+    //   - masterRoutines: list (required, <= 200 items)
+    //   - todayAssignments: list (required, <= 500 items)
+    //   - scheduledTasks: list (optional, <= 500 items)
+    //   - rewards: list (required, <= 300 items)
+    //   - pendingRedemptions: list (required, <= 500 items)
+    //   - coupons: list (required, <= 1000 items)
+    //   - calendarHistory: map (required, <= 2000 date keys)
+    //   - lastResetDate: string | null (optional, YYYY-MM-DD when string)
+    //   - transactions: list (required, <= 5000 items)
+    //
+    // Collection: invites
+    // Document ID: {inviteCode} (4..32 chars, ^[A-Z0-9-]+$, e.g. KIDS-7A3F)
+    // Fields (strict allowlist):
+    //   - familyId: string (required, valid ID of an existing family)
+    //   - familyName: string (required, 1..120 chars)
+    //   - invitedEmail: string (required, normalized lowercase valid email, <= 254 chars)
+    //   - role: string (required, 'admin' | 'tutor')
+    //   - createdByUid: string (required, == request.auth.uid and family ownerUid on create)
+    //   - createdByName: string (required, 1..100 chars)
+    //   - createdAt: string (required, ISO 8601 date-time string, <= 40 chars)
+    //   - expiresAt: string (required, ISO 8601 date-time string, <= 40 chars)
+    //   - status: string (required, 'pending' | 'accepted' | 'revoked')
+    //   - acceptedByUid: string | null (required; null while pending/revoked, UID when accepted)
+    //   - acceptedAt: string | null (required; null while pending/revoked, ISO 8601 when accepted)
+    // Access: get/list restricted to createdByUid or verified matching invitedEmail;
+    //   create/revoke/delete restricted to family ownerUid;
+    //   accept restricted to verified matching invitedEmail atomically with families/{familyId} join.
+    //
+    // Note: Because the app stores all household arrays inside one document,
+    // Firestore Rules validate top-level schema, sizes, ownership, and the 'family'
+    // metadata map in full; deep per-element validation of large arrays is not
+    // feasible within CEL expression limits without migrating to subcollections.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidId(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 128
+        && val.matches("^[a-zA-Z0-9_-]+$");
+    }
+
+    function isValidUid(val) {
+      return val is string && val.size() >= 1 && val.size() <= 128;
+    }
+
+    function isValidBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmailOrEmpty(email) {
+      return email is string
+        && email.size() <= 254
+        && (email == '' || email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"));
+    }
+
+    function isValidInviteCode(code) {
+      return code is string
+        && code.size() >= 4
+        && code.size() <= 32
+        && code.matches("^[A-Z0-9-]+$");
+    }
+
+    function isValidLowerEmail(email) {
+      return email is string
+        && email.size() >= 3
+        && email.size() <= 254
+        && email.matches("^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$");
+    }
+
+    function hasVerifiedAuthEmail() {
+      return isAuthenticated()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 0
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
+    }
+
+    function authEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isVerifiedEmailMatch(expectedLowerEmail) {
+      return hasVerifiedAuthEmail() && expectedLowerEmail == authEmailLower();
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string
+        && dateStr.size() <= 40
+        && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$");
+    }
+
+    function isValidShortDateOrNull(dateVal) {
+      return dateVal == null
+        || (dateVal is string
+          && dateVal.size() == 10
+          && dateVal.matches("^\\d{4}-\\d{2}-\\d{2}$"));
+    }
+
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    function isValidMemberUidList(uids) {
+      return uids is list
+        && uids.size() >= 1
+        && uids.size() <= 10
+        && (uids.size() < 1 || isValidUid(uids[0]))
+        && (uids.size() < 2 || isValidUid(uids[1]))
+        && (uids.size() < 3 || isValidUid(uids[2]))
+        && (uids.size() < 4 || isValidUid(uids[3]))
+        && (uids.size() < 5 || isValidUid(uids[4]))
+        && (uids.size() < 6 || isValidUid(uids[5]))
+        && (uids.size() < 7 || isValidUid(uids[6]))
+        && (uids.size() < 8 || isValidUid(uids[7]))
+        && (uids.size() < 9 || isValidUid(uids[8]))
+        && (uids.size() < 10 || isValidUid(uids[9]));
+    }
+
+    function isMemberOfFamily(docData) {
+      return 'family' in docData
+        && docData.family is map
+        && 'memberUids' in docData.family
+        && docData.family.memberUids is list
+        && request.auth.uid in docData.family.memberUids;
+    }
+
+    function isFamilyOwner(docData) {
+      return 'family' in docData
+        && docData.family is map
+        && 'ownerUid' in docData.family
+        && docData.family.ownerUid == request.auth.uid;
+    }
+
+    function isFamilyOwnerById(familyId) {
+      return exists(/databases/$(database)/documents/families/$(familyId))
+        && isFamilyOwner(get(/databases/$(database)/documents/families/$(familyId)).data);
+    }
+
+    function isMemberAfterWrite(familyId) {
+      return existsAfter(/databases/$(database)/documents/families/$(familyId))
+        && request.auth.uid in getAfter(/databases/$(database)/documents/families/$(familyId)).data.family.memberUids;
+    }
+
+    // ===============================================================
+    // Domain Validators (called in both create and update)
+    // ===============================================================
+
+    function isValidUserMapping(data) {
+      return data.keys().hasAll(['familyId', 'email', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'email', 'displayName', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isValidEmailOrEmpty(data.email)
+        && (!('email' in request.auth.token) || data.email == '' || data.email == request.auth.token.email)
+        && isValidBoundedString(data.displayName, 0, 100)
+        && isValidDateString(data.updatedAt)
+        && isMemberAfterWrite(data.familyId);
+    }
+
+    function isValidAutoLiquidation(autoLiq) {
+      return autoLiq is map
+        && autoLiq.keys().hasAll(['enabled'])
+        && autoLiq.keys().hasOnly([
+          'enabled',
+          'rewardId',
+          'rewardType',
+          'rewardTitle',
+          'pointsPerUnitBase',
+          'unitsPerBase',
+          'unitLabel',
+          'conversionRate',
+          'currencySymbol',
+          'customRewardTitle',
+          'customRewardId'
+        ])
+        && autoLiq.enabled is bool
+        && (!('rewardId' in autoLiq) || autoLiq.rewardId == null || isValidId(autoLiq.rewardId))
+        && (!('rewardType' in autoLiq) || autoLiq.rewardType in ['time_minutes', 'money_allowance', 'proportional_unit', 'custom_reward'])
+        && (!('rewardTitle' in autoLiq) || isValidBoundedString(autoLiq.rewardTitle, 0, 120))
+        && (!('pointsPerUnitBase' in autoLiq) || (autoLiq.pointsPerUnitBase is number && autoLiq.pointsPerUnitBase >= 1 && autoLiq.pointsPerUnitBase <= 100000))
+        && (!('unitsPerBase' in autoLiq) || (autoLiq.unitsPerBase is number && autoLiq.unitsPerBase > 0 && autoLiq.unitsPerBase <= 100000))
+        && (!('unitLabel' in autoLiq) || isValidBoundedString(autoLiq.unitLabel, 0, 24))
+        && (!('conversionRate' in autoLiq) || (autoLiq.conversionRate is number && autoLiq.conversionRate >= 0 && autoLiq.conversionRate <= 100000))
+        && (!('currencySymbol' in autoLiq) || isValidBoundedString(autoLiq.currencySymbol, 0, 8))
+        && (!('customRewardTitle' in autoLiq) || isValidBoundedString(autoLiq.customRewardTitle, 0, 120))
+        && (!('customRewardId' in autoLiq) || autoLiq.customRewardId == null || isValidId(autoLiq.customRewardId));
+    }
+
+    function isValidFamilyMeta(fam, familyId) {
+      return fam is map
+        && fam.keys().hasAll([
+          'id',
+          'name',
+          'ownerUid',
+          'memberUids',
+          'authProvider',
+          'pointsRule',
+          'autoLiquidation',
+          'onboardingCompleted',
+          'createdAt'
+        ])
+        && fam.keys().hasOnly([
+          'id',
+          'name',
+          'ownerUid',
+          'memberUids',
+          'authProvider',
+          'masterPinHash',
+          'masterPinSalt',
+          'webAuthnCredentialId',
+          'pointsRule',
+          'autoLiquidation',
+          'activeTutorId',
+          'lastAcceptedInviteCode',
+          'onboardingCompleted',
+          'createdAt'
+        ])
+        && isValidId(fam.id)
+        && fam.id == familyId
+        && isValidBoundedString(fam.name, 1, 120)
+        && isValidUid(fam.ownerUid)
+        && isValidMemberUidList(fam.memberUids)
+        && fam.ownerUid in fam.memberUids
+        && fam.authProvider in ['google', 'local']
+        && (('masterPinHash' in fam) == ('masterPinSalt' in fam))
+        && (!('masterPinHash' in fam) || isValidBoundedString(fam.masterPinHash, 1, 128))
+        && (!('masterPinSalt' in fam) || isValidBoundedString(fam.masterPinSalt, 1, 128))
+        && (!('webAuthnCredentialId' in fam) || fam.webAuthnCredentialId == null || isValidBoundedString(fam.webAuthnCredentialId, 1, 2048))
+        && fam.pointsRule in ['continuous', 'cumulative', 'daily_reset', 'weekly_reset']
+        && isValidAutoLiquidation(fam.autoLiquidation)
+        && (!('activeTutorId' in fam) || fam.activeTutorId == null || isValidId(fam.activeTutorId))
+        && (!('lastAcceptedInviteCode' in fam) || fam.lastAcceptedInviteCode == null || isValidInviteCode(fam.lastAcceptedInviteCode))
+        && fam.onboardingCompleted is bool
+        && isValidDateString(fam.createdAt);
+    }
+
+    function isValidFamilyDoc(data, familyId) {
+      return data.keys().hasAll([
+          'family',
+          'tutors',
+          'children',
+          'masterTasks',
+          'masterRoutines',
+          'todayAssignments',
+          'rewards',
+          'pendingRedemptions',
+          'coupons',
+          'calendarHistory',
+          'transactions'
+        ])
+        && data.keys().hasOnly([
+          'family',
+          'tutors',
+          'children',
+          'masterTasks',
+          'masterRoutines',
+          'todayAssignments',
+          'scheduledTasks',
+          'rewards',
+          'pendingRedemptions',
+          'coupons',
+          'calendarHistory',
+          'lastResetDate',
+          'transactions'
+        ])
+        && isValidFamilyMeta(data.family, familyId)
+        && isValidList(data.tutors, 50)
+        && isValidList(data.children, 50)
+        && isValidList(data.masterTasks, 500)
+        && isValidList(data.masterRoutines, 200)
+        && isValidList(data.todayAssignments, 500)
+        && (!('scheduledTasks' in data) || isValidList(data.scheduledTasks, 500))
+        && isValidList(data.rewards, 300)
+        && isValidList(data.pendingRedemptions, 500)
+        && isValidList(data.coupons, 1000)
+        && (data.calendarHistory is map && data.calendarHistory.size() <= 2000)
+        && (!('lastResetDate' in data) || isValidShortDateOrNull(data.lastResetDate))
+        && isValidList(data.transactions, 5000);
+    }
+
+    function isValidInvite(data) {
+      let keys = [
+        'familyId',
+        'familyName',
+        'invitedEmail',
+        'role',
+        'createdByUid',
+        'createdByName',
+        'createdAt',
+        'expiresAt',
+        'status',
+        'acceptedByUid',
+        'acceptedAt'
+      ];
+      return data.keys().hasAll(keys)
+        && data.keys().hasOnly(keys)
+        && isValidId(data.familyId)
+        && isValidBoundedString(data.familyName, 1, 120)
+        && isValidLowerEmail(data.invitedEmail)
+        && data.role in ['admin', 'tutor']
+        && isValidUid(data.createdByUid)
+        && isValidBoundedString(data.createdByName, 1, 100)
+        && isValidDateString(data.createdAt)
+        && isValidDateString(data.expiresAt)
+        && data.status in ['pending', 'accepted', 'revoked']
+        && (
+          (data.status in ['pending', 'revoked'] && data.acceptedByUid == null && data.acceptedAt == null)
+          || (data.status == 'accepted' && isValidUid(data.acceptedByUid) && isValidDateString(data.acceptedAt))
+        );
+    }
+
+    function isValidJoinedTutor(tutor, familyId, inviteData) {
+      return tutor is map
+        && tutor.keys().hasAll(['id', 'name', 'role', 'email', 'avatar'])
+        && tutor.keys().hasOnly(['id', 'familyId', 'uid', 'name', 'role', 'email', 'avatar'])
+        && isValidId(tutor.id)
+        && (!('familyId' in tutor) || tutor.familyId == familyId)
+        && (!('uid' in tutor) || tutor.uid == request.auth.uid)
+        && isValidBoundedString(tutor.name, 1, 100)
+        && tutor.role == inviteData.role
+        && tutor.email is string
+        && tutor.email.lower() == inviteData.invitedEmail
+        && isValidBoundedString(tutor.avatar, 1, 16);
+    }
+
+    function isValidTutorsOnJoin(oldTutors, newTutors, familyId, inviteData) {
+      return newTutors == oldTutors
+        || (
+          newTutors.size() == oldTutors.size() + 1
+          && newTutors == oldTutors.concat([newTutors[oldTutors.size()]])
+          && isValidJoinedTutor(newTutors[oldTutors.size()], familyId, inviteData)
+        );
+    }
+
+    function isValidInviteJoinWithCode(oldData, newData, familyId, code) {
+      let invitePath = /databases/$(database)/documents/invites/$(code);
+      return exists(invitePath)
+        && existsAfter(invitePath)
+        && get(invitePath).data.status == 'pending'
+        && get(invitePath).data.familyId == familyId
+        && get(invitePath).data.invitedEmail == authEmailLower()
+        && getAfter(invitePath).data.status == 'accepted'
+        && getAfter(invitePath).data.acceptedByUid == request.auth.uid
+        && isValidDateString(getAfter(invitePath).data.acceptedAt)
+        && isValidFamilyDoc(newData, familyId)
+        && newData.diff(oldData).affectedKeys().hasOnly(['family', 'tutors'])
+        && newData.family.diff(oldData.family).affectedKeys().hasOnly(['memberUids', 'lastAcceptedInviteCode'])
+        && newData.family.memberUids == oldData.family.memberUids.concat([request.auth.uid])
+        && isValidTutorsOnJoin(oldData.tutors, newData.tutors, familyId, get(invitePath).data);
+    }
+
+    function isValidInviteJoinUpdate(oldData, newData, familyId) {
+      return isAuthenticated()
+        && hasVerifiedAuthEmail()
+        && 'family' in oldData
+        && oldData.family is map
+        && 'memberUids' in oldData.family
+        && oldData.family.memberUids is list
+        && !(request.auth.uid in oldData.family.memberUids)
+        && 'family' in newData
+        && newData.family is map
+        && 'lastAcceptedInviteCode' in newData.family
+        && isValidInviteCode(newData.family.lastAcceptedInviteCode)
+        && isValidInviteJoinWithCode(oldData, newData, familyId, newData.family.lastAcceptedInviteCode);
+    }
+
+    function isValidFamilyMemberUpdate(oldData, newData, familyId) {
+      return isAuthenticated()
+        && isMemberOfFamily(oldData)
+        && isMemberOfFamily(newData)
+        && isValidFamilyDoc(newData, familyId)
+        // Immutable identity & ownership fields
+        && newData.family.id == oldData.family.id
+        && newData.family.ownerUid == oldData.family.ownerUid
+        && newData.family.createdAt == oldData.family.createdAt
+        && newData.family.authProvider == oldData.family.authProvider
+        // Permission-field lockdown: only owner may modify memberUids
+        && (
+          isFamilyOwner(oldData)
+          || newData.family.memberUids == oldData.family.memberUids
+        );
+    }
+
+    // ===============================================================
+    // Collections
+    // ===============================================================
+
+    // Private Google user -> active family mapping (PII: email)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUserMapping(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Shared household state document accessible only to authorized family members
+    match /families/{familyId} {
+      allow read: if isAuthenticated() && isMemberOfFamily(resource.data);
+
+      allow create: if isAuthenticated()
+        && isValidId(familyId)
+        && isValidFamilyDoc(request.resource.data, familyId)
+        && request.resource.data.family.ownerUid == request.auth.uid
+        && request.resource.data.family.memberUids.size() == 1
+        && request.resource.data.family.memberUids[0] == request.auth.uid;
+
+      allow update: if isValidFamilyMemberUpdate(resource.data, request.resource.data, familyId)
+        || isValidInviteJoinUpdate(resource.data, request.resource.data, familyId);
+
+      // Restrict full family deletion to the household owner (who is also in memberUids)
+      allow delete: if isAuthenticated()
+        && isMemberOfFamily(resource.data)
+        && isFamilyOwner(resource.data);
+    }
+
+    // Co-parent invitations (Gmail + unique invite code)
+    match /invites/{inviteCode} {
+      allow get, list: if isAuthenticated()
+        && (
+          resource.data.createdByUid == request.auth.uid
+          || isVerifiedEmailMatch(resource.data.invitedEmail)
+        );
+
+      allow create: if isAuthenticated()
+        && isValidInviteCode(inviteCode)
+        && isValidInvite(request.resource.data)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.acceptedByUid == null
+        && request.resource.data.acceptedAt == null
+        && request.resource.data.createdByUid == request.auth.uid
+        && isFamilyOwnerById(request.resource.data.familyId);
+
+      allow update: if isAuthenticated()
+        && isValidInvite(request.resource.data)
+        && resource.data.status == 'pending'
+        && (
+          // Case A: Family owner revokes a pending invite
+          (
+            resource.data.createdByUid == request.auth.uid
+            && isFamilyOwnerById(resource.data.familyId)
+            && request.resource.data.status == 'revoked'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          )
+          // Case B: Verified invited user accepts a pending invite atomically with family join
+          || (
+            isVerifiedEmailMatch(resource.data.invitedEmail)
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.acceptedByUid == request.auth.uid
+            && isValidDateString(request.resource.data.acceptedAt)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedByUid', 'acceptedAt'])
+            && isMemberAfterWrite(resource.data.familyId)
+          )
+        );
+
+      allow delete: if isAuthenticated()
+        && resource.data.createdByUid == request.auth.uid
+        && isFamilyOwnerById(resource.data.familyId);
+    }
+
+    // Default deny for all other paths and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

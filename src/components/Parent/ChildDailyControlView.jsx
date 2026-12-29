@@ -103,6 +103,27 @@ export const ChildDailyControlView = ({ onOpenInjectRoutine, onOpenQuickTask, on
   };
 
   // Get current child tasks sorted by orderIndex
+  if (!controlChild) {
+    return (
+      <div className="max-w-2xl mx-auto pb-24">
+        <GlassCard className="p-6 text-center border-2 border-dashed border-slate-300 space-y-3">
+          <h2 className="text-lg font-extrabold text-[#1E3A5F]">Aún no hay hijos registrados</h2>
+          <p className="text-xs font-semibold text-slate-500">
+            Registra a tu primer hijo en Ajustes del Hogar para empezar a asignarle tareas diarias.
+          </p>
+          <ChunkyButton
+            variant="sky"
+            size="sm"
+            onClick={() => setActiveParentTab('settings')}
+            className="mx-auto text-xs font-bold"
+          >
+            Ir a Ajustes del Hogar
+          </ChunkyButton>
+        </GlassCard>
+      </div>
+    );
+  }
+
   const tasks = data.todayAssignments
     .filter(a => a.childId === activeChildControlId)
     .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));

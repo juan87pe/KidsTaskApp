@@ -1,4 +1,4 @@
-# Plan de Implementación: 01. Autenticación, Perfiles y Miembros
+# Plan de Implementación: 01. Autenticación, Perfiles y Miembros (v2.0)
 
 > **Módulo:** `01-auth-and-profiles`  
 > **Estrategia:** Tareas Atómicas y Verificables  
@@ -7,30 +7,31 @@
 
 ## 1. Target Scope & File Boundary
 
+- **Create:**
+  - `src/lib/firebase.js`: Inicialización modular de Firebase Auth + GoogleAuthProvider + Cloud Firestore con detección de configuración por variables `VITE_FIREBASE_*`.
+  - `src/components/Auth/AuthScreen.jsx`: Pantalla de acceso con Google Sign-In (y alternativa local limpia si no hay env de Firebase).
+  - `src/components/Auth/FamilyOnboarding.jsx`: Asistente inicial para crear familia, tutor administrador, PIN de 4 dígitos, regla de puntos y primer hijo opcional con catálogos vacíos.
+  - `firestore.rules`, `firebase.json`, `vercel.json`, `.env.example`, `public/icon.svg`.
 - **Modify:**
-  - `src/data/initialData.js`: Semillas de `family`, `tutors` (`role: 'admin' | 'tutor'`), `children` y transacciones iniciales.
-  - `src/context/AppContext.jsx`: Rol `'child'`, `selectChildProfile` / `selectKidProfile`, `openParentGate`, `verifyPin` (hash Web Crypto + backoff), `registerWebAuthn`, `verifyWebAuthn`, `saveChild`, `saveTutor`, `updateMasterPin`, guardas `activeRole === 'parent'`.
-  - `src/App.jsx`: Enrutamiento de `'profile_select'`, `'child'`, `'parent'`.
-  - `src/components/Profile/ProfileSelector.jsx`: Selección de hijos y eliminación de PIN demo visible.
-  - `src/components/Security/PinGateModal.jsx`: Teclado 4 dígitos, backoff visual, flujo WebAuthn real sin bypass.
-  - `src/components/Parent/HouseholdSettings.jsx`: Gestión de PIN, registro WebAuthn y tutores.
-  - `src/components/Parent/AddChildModal.jsx` y `src/components/Parent/AddTutorModal.jsx`.
-  - `src/test/features/01-auth-and-profiles.test.jsx`.
+  - `src/data/initialData.js`: Añadir `createEmptyHouseholdState()` (sin tareas, rutinas ni datos demo) manteniendo `INITIAL_DATA` únicamente como fixture de pruebas automatizadas.
+  - `src/context/AppContext.jsx`: Integración Auth/Firestore sync, `completeOnboarding`, `signInWithGoogle`, `signOutUser`, `startLocalMode`, edición de `family.name`, corrección de `saveChild` (`0` pts y colores) y eliminación de fallbacks demo (`'child-mateo'`, `'fam-rodriguez'`).
+  - `src/components/Security/PinGateModal.jsx`: Dejar únicamente validación por PIN (ocultar WebAuthn).
+  - `src/components/Parent/HouseholdSettings.jsx`: Ocultar sección WebAuthn, añadir edición de nombre de familia, botón cerrar sesión/reinicio limpio (sin datos demo).
+  - `src/components/Profile/ProfileSelector.jsx`: Estado vacío amigable cuando aún no hay hijos y botón cerrar sesión de cuenta Google.
+  - `src/components/Parent/AddChildModal.jsx` y `src/components/Parent/AddTutorModal.jsx`: Reseteo de campos y soporte `initialPoints = 0`.
+  - `src/components/Parent/AssignMasterTaskModal.jsx`, `src/components/Parent/InjectRoutineModal.jsx`, `src/components/Parent/QuickPointsModal.jsx`: Fechas dinámicas y seguridad ante listas vacías.
+  - `src/App.jsx`, `index.html`, `public/manifest.webmanifest`, `public/sw.js`: Flujo `AuthScreen` -> `FamilyOnboarding` -> App, seguridad ante `children` vacío, ícono `/icon.svg`.
 
 ---
 
 ## 2. Checklist de Tareas Atómicas
 
-- [x] `TASK-AUTH-01`: Definir esquema inicial de `family`, `children` y `tutors` en `src/data/initialData.js`. (`[REQ-AUTH-001]`, `[REQ-AUTH-006]`)
-- [x] `TASK-AUTH-02`: Implementar `src/components/Profile/ProfileSelector.jsx` con entrada directa para niños y apertura de modal PIN. (`[REQ-AUTH-001]`, `[REQ-AUTH-002]`)
-- [x] `TASK-AUTH-03`: Desarrollar `src/components/Security/PinGateModal.jsx` con teclado táctil de 4 dígitos y shake feedback. (`[REQ-AUTH-003]`, `[REQ-AUTH-005]`)
-- [x] `TASK-AUTH-04`: Alinear rol `'child'`, añadir `verifyPin` con hash Web Crypto (`masterPinHash`/`masterPinSalt`), backoff tras 3 fallos y guardas `activeRole === 'parent'` en `src/context/AppContext.jsx` y `src/App.jsx`. (`[REQ-AUTH-002]`, `[REQ-AUTH-004]`, `[REQ-AUTH-005]`)
-- [x] `TASK-AUTH-05`: Implementar WebAuthn real (`navigator.credentials.create`/`get`) en `AppContext.jsx`, `PinGateModal.jsx` y `HouseholdSettings.jsx`, y remover PIN demo visible. (`[REQ-AUTH-008]`, `[REQ-AUTH-009]`)
-- [x] `TASK-AUTH-06`: Desarrollar `AddChildModal.jsx` y `AddTutorModal.jsx` con persistencia (`saveChild`, `saveTutor`). (`[REQ-AUTH-006]`, `[REQ-AUTH-007]`)
-- [x] `TASK-AUTH-07`: Ampliar `src/test/features/01-auth-and-profiles.test.jsx` cubriendo `REQ-AUTH-007`, `REQ-AUTH-008`, backoff y WebAuthn. (`[REQ-AUTH-001]`..`[REQ-AUTH-009]`)
-
----
-
-## 3. Test Plan
-
-- Ejecutar `npm.cmd test -- src/test/features/01-auth-and-profiles.test.jsx` verificando login infantil `'child'`, PIN correcto/erróneo con bloqueo tras 3 fallos, alta de hijo y tutor, cambio de PIN y recuperación WebAuthn (con mock de `navigator.credentials` y fallback cuando no hay soporte).
+- [x] `TASK-AUTH-01`..`TASK-AUTH-07`: Implementación base v1.0 (selector de perfiles, PIN con hash y backoff, alta de hijos/tutores).
+- [x] `TASK-AUTH-08`: Configurar Firebase SDK (`firebase`), `src/lib/firebase.js`, `firestore.rules`, `firebase.json`, `vercel.json` y `.env.example`. (`[REQ-AUTH-010]`)
+- [x] `TASK-AUTH-09`: Crear `createEmptyHouseholdState()` en `src/data/initialData.js` y estado limpio en `AppContext.jsx` con sync Firestore en tiempo real (`users/{uid}` -> `families/{familyId}`). (`[REQ-AUTH-010]`, `[REQ-AUTH-011]`)
+- [x] `TASK-AUTH-10`: Crear `AuthScreen.jsx` y `FamilyOnboarding.jsx` con PIN obligatorio, catálogos vacíos y manejo de `children` vacío en todas las vistas. (`[REQ-AUTH-010]`, `[REQ-AUTH-011]`)
+- [x] `TASK-AUTH-11`: Dejar solo PIN en `PinGateModal.jsx` y `HouseholdSettings.jsx`, añadir edición de nombre de familia, corregir `saveChild` (`0` pts y colores) y corregir ícono/PWA `/icon.svg`. (`[REQ-AUTH-003]`, `[REQ-AUTH-006]`, `[REQ-AUTH-008]`, `[REQ-AUTH-009]`)
+- [x] `TASK-AUTH-12`: Actualizar y ejecutar suite Vitest + `npm run build`. (`[REQ-AUTH-001]`..`[REQ-AUTH-011]`)
+- [x] `TASK-AUTH-13`: Endurecer `firestore.rules` para `invites/{inviteCode}` y unión atómica en `families/{familyId}` (vía `firestore-rules-author`). (`[REQ-AUTH-012]`)
+- [x] `TASK-AUTH-14`: Implementar `InviteParentModal.jsx`, métodos de invitación/aceptación en `AppContext.jsx`, integración en `HouseholdSettings.jsx` y modo *"Unirme a una familia existente"* en `FamilyOnboarding.jsx` + detección de `?invite=CODE`. (`[REQ-AUTH-012]`)
+- [ ] `TASK-AUTH-15`: Pruebas BDD de invitación, deploy de reglas, push a GitHub y despliegue en Vercel con variables `VITE_FIREBASE_*`. (`[REQ-AUTH-012]`)

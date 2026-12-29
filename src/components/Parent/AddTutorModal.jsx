@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
@@ -9,6 +9,15 @@ export const AddTutorModal = ({ isOpen, onClose }) => {
   const [role, setRole] = useState('admin');
   const [email, setEmail] = useState('');
   const [avatar, setAvatar] = useState('👨');
+
+  useEffect(() => {
+    if (isOpen) {
+      setName('');
+      setRole('admin');
+      setEmail('');
+      setAvatar('👨');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

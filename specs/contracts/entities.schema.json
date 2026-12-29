@@ -78,10 +78,20 @@
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
+        "ownerUid": { "type": ["string", "null"] },
+        "memberUids": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["local", "google"]
+        },
         "masterPin": { "type": "string", "pattern": "^[0-9]{4}$" },
         "masterPinHash": { "type": "string" },
         "masterPinSalt": { "type": "string" },
         "webAuthnCredentialId": { "type": ["string", "null"] },
+        "lastAcceptedInviteCode": { "type": ["string", "null"] },
         "pointsRule": {
           "type": "string",
           "enum": ["continuous", "daily_reset", "weekly_reset"]

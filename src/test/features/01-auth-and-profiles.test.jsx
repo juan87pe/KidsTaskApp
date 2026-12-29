@@ -123,56 +123,7 @@ describe('Feature 01: Autenticación, Perfiles y Miembros (BDD Scenarios)', () =
     });
   });
 
-  it('Escenario 5: Respaldo y recuperación de PIN mediante WebAuthn [REQ-AUTH-009]', async () => {
-    const { INITIAL_DATA } = await import('../../data/initialData');
-    localStorage.setItem('kidstaskapp_state_v1', JSON.stringify({
-      ...INITIAL_DATA,
-      family: { ...INITIAL_DATA.family, webAuthnCredentialId: btoa('cred-123') }
-    }));
-
-    const origCreds = navigator.credentials;
-    Object.defineProperty(navigator, 'credentials', {
-      configurable: true,
-      value: { get: vi.fn().mockResolvedValue({ id: 'cred-123', type: 'public-key' }) }
-    });
-
-    try {
-      render(
-        <AppProvider>
-          <App />
-        </AppProvider>
-      );
-
-      fireEvent.click(screen.getByText('Ingresar con PIN'));
-      await waitFor(() => {
-        expect(screen.getByText('Acceso a Padres')).toBeInTheDocument();
-      });
-
-      fireEvent.click(screen.getByText(/¿Olvidaste tu PIN\? Desbloquear con Huella/i));
-
-      await waitFor(() => {
-        expect(screen.getByText('Restablecer PIN')).toBeInTheDocument();
-      });
-
-      const digit5 = screen.getByRole('button', { name: '5' });
-      fireEvent.click(digit5);
-      fireEvent.click(digit5);
-      fireEvent.click(digit5);
-      fireEvent.click(digit5);
-
-      await waitFor(() => {
-        expect(screen.getByText(/¡PIN actualizado con éxito!/i)).toBeInTheDocument();
-      });
-
-      await waitFor(() => {
-        expect(screen.getByText(/KidsTaskApp 🛡️ Modo Padres/i)).toBeInTheDocument();
-      }, { timeout: 2500 });
-    } finally {
-      Object.defineProperty(navigator, 'credentials', { configurable: true, value: origCreds });
-    }
-  });
-
-  it('Escenario Negativo: WebAuthn sin credencial registrada no concede acceso [REQ-AUTH-009]', async () => {
+  it('Escenario 5: Solo opción de PIN habilitada en PinGateModal (WebAuthn diferido) [REQ-AUTH-003] [REQ-AUTH-009]', async () => {
     render(
       <AppProvider>
         <App />
@@ -184,12 +135,88 @@ describe('Feature 01: Autenticación, Perfiles y Miembros (BDD Scenarios)', () =
       expect(screen.getByText('Acceso a Padres')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText(/¿Olvidaste tu PIN\? Desbloquear con Huella/i));
+    expect(screen.queryByText(/¿Olvidaste tu PIN\? Desbloquear con Huella/i)).not.toBeInTheDocument();
+  });
+
+  it('Escenario 6: Onboarding limpio inicia tareas, rutinas y premios vacíos y respeta PIN propio [REQ-AUTH-011]', async () => {
+    const { FamilyOnboarding } = await import('../../components/Auth/FamilyOnboarding');
+    let ctx;
+    const Harness = () => {
+      ctx = useApp();
+      return (
+        <FamilyOnboarding
+          authUser={{ uid: 'u-1', email: 'papa@ejemplo.com', displayName: 'Carlos' }}
+          onComplete={ctx.completeOnboarding}
+          onCancelSignOut={() => {}}
+        />
+      );
+    };
+
+    render(
+      <AppProvider>
+        <Harness />
+      </AppProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Nombre de la familia/i), { target: { value: 'Familia Pérez' } });
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/i }));
+
+    fireEvent.change(screen.getByLabelText(/PIN de 4 dígitos/i), { target: { value: '2468' } });
+    fireEvent.change(screen.getByLabelText(/Confirma tu PIN/i), { target: { value: '2468' } });
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/i }));
+
+    fireEvent.change(screen.getByLabelText(/Nombre del hijo/i), { target: { value: 'Lucas' } });
+    fireEvent.click(screen.getByRole('button', { name: /Crear mi Hogar/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/No hay credencial biométrica registrada/i)).toBeInTheDocument();
+      expect(ctx.data.family.name).toBe('Familia Pérez');
+      expect(ctx.data.children).toHaveLength(1);
     });
-    expect(screen.queryByText('Restablecer PIN')).not.toBeInTheDocument();
+
+    expect(ctx.data.children[0].name).toBe('Lucas');
+    expect(ctx.data.children[0].currentPoints).toBe(0);
+    expect(ctx.data.masterTasks).toEqual([]);
+    expect(ctx.data.masterRoutines).toEqual([]);
+    expect(ctx.data.todayAssignments).toEqual([]);
+    expect(ctx.data.rewards).toEqual([]);
+    expect(ctx.data.calendarHistory).toEqual({});
+    expect(ctx.data.transactions).toEqual([]);
+
+    let wrongRes;
+    await act(async () => {
+      wrongRes = await ctx.verifyPin('1234');
+    });
+    expect(wrongRes.ok).toBe(false);
+
+    let okRes;
+    await act(async () => {
+      okRes = await ctx.verifyPin('2468');
+    });
+    expect(okRes.ok).toBe(true);
+  });
+
+  it('Escenario 7: FamilyOnboarding detecta código de invitación y llama onAcceptInvite [REQ-AUTH-012]', async () => {
+    const { FamilyOnboarding } = await import('../../components/Auth/FamilyOnboarding');
+    const onAcceptInvite = vi.fn().mockResolvedValue({ ok: true });
+
+    render(
+      <FamilyOnboarding
+        authUser={{ uid: 'u-mama', email: 'mama@gmail.com', displayName: 'Elena' }}
+        pendingInviteCode="KIDS-ABC123"
+        onComplete={vi.fn()}
+        onAcceptInvite={onAcceptInvite}
+        onCancelSignOut={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Unirme a una familia existente/i)).toBeInTheDocument();
+    expect(screen.getByDisplayValue('KIDS-ABC123')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Unirme al Hogar/i }));
+
+    await waitFor(() => {
+      expect(onAcceptInvite).toHaveBeenCalledWith('KIDS-ABC123');
+    });
   });
 
   it('Escenario: Bloqueo temporal tras 3 intentos fallidos de PIN [REQ-AUTH-005]', async () => {

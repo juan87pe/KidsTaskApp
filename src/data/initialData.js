@@ -473,3 +473,115 @@ export const INITIAL_DATA = {
     }
   ]
 };
+
+/**
+ * Estado limpio para familias nuevas (producción y modo local sin datos de prueba).
+ * Las tareas, plantillas/rutinas, premios e historial inician completamente vacíos.
+ */
+export function createEmptyHouseholdState({
+  familyId = null,
+  familyName = 'Mi Familia',
+  ownerUid = null,
+  tutorName = 'Papá / Mamá',
+  tutorEmail = '',
+  tutorAvatar = '👨',
+  authProvider = 'local',
+  pointsRule = 'continuous',
+  masterPinHash = null,
+  masterPinSalt = null,
+  firstChild = null,
+  todayStr = null
+} = {}) {
+  const nowIso = new Date().toISOString();
+  const resolvedToday = todayStr || (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  const resolvedFamilyId = familyId || `fam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const tutorId = ownerUid ? `tutor-${ownerUid}` : `tutor-${Date.now()}`;
+
+  const children = [];
+  const transactions = [];
+
+  if (firstChild && firstChild.name?.trim()) {
+    const childId = `child-${Date.now()}`;
+    const initialPts = Math.max(0, Number.isFinite(Number(firstChild.currentPoints)) ? Number(firstChild.currentPoints) : 0);
+    children.push({
+      id: childId,
+      familyId: resolvedFamilyId,
+      name: firstChild.name.trim(),
+      avatar: firstChild.avatar || '🦁',
+      level: 'Nivel 1 • Principiante',
+      currentPoints: initialPts,
+      totalPointsEarned: initialPts,
+      baseCompletedTasks: 0,
+      colorTheme: firstChild.colorTheme || '#F59E0B',
+      bgColor: firstChild.bgColor || '#FEF3C7',
+      borderColor: firstChild.borderColor || '#FDE68A'
+    });
+    if (initialPts > 0) {
+      transactions.push({
+        id: `tx-init-${childId}`,
+        familyId: resolvedFamilyId,
+        childId,
+        type: 'bonus',
+        points: initialPts,
+        reason: 'Saldo inicial de bienvenida',
+        date: resolvedToday,
+        timestamp: nowIso,
+        actor: tutorName.trim() || 'Papá / Mamá',
+        isReversed: false,
+        sourceRefId: null
+      });
+    }
+  }
+
+  return {
+    family: {
+      id: resolvedFamilyId,
+      name: familyName.trim() || 'Mi Familia',
+      ownerUid: ownerUid || null,
+      memberUids: ownerUid ? [ownerUid] : [],
+      authProvider,
+      ...(masterPinHash && masterPinSalt ? { masterPinHash, masterPinSalt } : {}),
+      pointsRule,
+      autoLiquidation: {
+        enabled: false,
+        rewardId: null,
+        rewardType: 'time_minutes',
+        rewardTitle: '',
+        pointsPerUnitBase: 20,
+        unitsPerBase: 20,
+        unitLabel: 'min',
+        conversionRate: 1,
+        currencySymbol: '$',
+        customRewardTitle: '',
+        customRewardId: null
+      },
+      activeTutorId: tutorId,
+      createdAt: nowIso
+    },
+    tutors: [
+      {
+        id: tutorId,
+        familyId: resolvedFamilyId,
+        uid: ownerUid || null,
+        name: tutorName.trim() || 'Papá / Mamá',
+        role: 'admin',
+        email: tutorEmail || 'Acceso Local',
+        avatar: tutorAvatar || '👨'
+      }
+    ],
+    children,
+    masterTasks: [],
+    masterRoutines: [],
+    todayAssignments: [],
+    scheduledTasks: [],
+    rewards: [],
+    pendingRedemptions: [],
+    coupons: [],
+    calendarHistory: {},
+    lastResetDate: resolvedToday,
+    transactions
+  };
+}

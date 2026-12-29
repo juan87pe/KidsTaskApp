@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../Common/Modal';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { useApp } from '../../context/AppContext';
@@ -7,8 +7,17 @@ export const AddChildModal = ({ isOpen, onClose }) => {
   const { saveChild } = useApp();
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState('🦁');
-  const [initialPoints, setInitialPoints] = useState(50);
+  const [initialPoints, setInitialPoints] = useState(0);
   const [colorTheme, setColorTheme] = useState('#F59E0B');
+
+  useEffect(() => {
+    if (isOpen) {
+      setName('');
+      setAvatar('🦁');
+      setInitialPoints(0);
+      setColorTheme('#F59E0B');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

@@ -619,7 +619,7 @@ describe('Feature 03: Biblioteca Familiar y Rutinas (BDD Scenarios)', () => {
 
     // Elegir "Fecha Específica" futura para verificar que no inyecta a hoy pero sí guarda la regla
     fireEvent.click(screen.getByRole('button', { name: /Fecha Específica/i }));
-    const dateInput = screen.getByDisplayValue('2026-08-30');
+    const dateInput = screen.getByDisplayValue(appContextValue.getTodayStr());
     fireEvent.change(dateInput, { target: { value: '2027-01-15' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Programar Rutina/i }));

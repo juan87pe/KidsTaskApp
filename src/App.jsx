@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useApp } from './context/AppContext';
 import { ProfileSelector } from './components/Profile/ProfileSelector';
 import { PinGateModal } from './components/Security/PinGateModal';
+import { AuthScreen } from './components/Auth/AuthScreen';
+import { FamilyOnboarding } from './components/Auth/FamilyOnboarding';
 
 // Kid Components
 import { KidDashboard } from './components/Kid/KidDashboard';
@@ -29,6 +31,7 @@ import { InjectRoutineModal } from './components/Parent/InjectRoutineModal';
 import { AssignMasterTaskModal } from './components/Parent/AssignMasterTaskModal';
 import { AddChildModal } from './components/Parent/AddChildModal';
 import { AddTutorModal } from './components/Parent/AddTutorModal';
+import { InviteParentModal } from './components/Parent/InviteParentModal';
 import { RewardEditorModal } from './components/Parent/RewardEditorModal';
 import { ActionToast } from './components/Common/ActionToast';
 
@@ -49,6 +52,17 @@ import {
 
 export const App = () => {
   const {
+    authMode,
+    authUser,
+    authError,
+    isSigningIn,
+    isFirebaseConfigured,
+    signInWithGoogle,
+    startLocalMode,
+    signOutUser,
+    completeOnboarding,
+    pendingInviteCode,
+    acceptFamilyInvite,
     activeRole,
     activeKidTab,
     setActiveKidTab,
@@ -93,6 +107,7 @@ export const App = () => {
 
   const [isAddChildOpen, setIsAddChildOpen] = useState(false);
   const [isAddTutorOpen, setIsAddTutorOpen] = useState(false);
+  const [isInviteParentOpen, setIsInviteParentOpen] = useState(false);
   const [isRewardEditorOpen, setIsRewardEditorOpen] = useState(false);
   const [editingReward, setEditingReward] = useState(null);
 
@@ -101,6 +116,43 @@ export const App = () => {
     data.todayAssignments.filter(a => a.status === 'requested').length +
     (data.pendingRedemptions || []).length +
     getUnreviewedPastTasks().length;
+
+  // Loading auth state (Firebase session check)
+  if (authMode === 'loading') {
+    return (
+      <div className="min-h-screen bg-[#FDFBF7] flex flex-col items-center justify-center p-6 text-center select-none">
+        <div className="w-12 h-12 rounded-full border-4 border-sky-200 border-t-[#1E3A5F] animate-spin mb-4" />
+        <p className="font-extrabold text-[#1E3A5F] text-sm">Cargando KidsTaskApp...</p>
+      </div>
+    );
+  }
+
+  // Google Sign-In / Local Mode entry screen
+  if (authMode === 'auth') {
+    return (
+      <AuthScreen
+        isFirebaseConfigured={isFirebaseConfigured}
+        onSignInWithGoogle={signInWithGoogle}
+        onUseLocalMode={startLocalMode}
+        authError={authError}
+        isSigningIn={isSigningIn}
+        pendingInviteCode={pendingInviteCode}
+      />
+    );
+  }
+
+  // Clean first-time household onboarding (no demo data)
+  if (authMode === 'onboarding') {
+    return (
+      <FamilyOnboarding
+        authUser={authUser}
+        onComplete={completeOnboarding}
+        onAcceptInvite={acceptFamilyInvite}
+        pendingInviteCode={pendingInviteCode}
+        onCancelSignOut={signOutUser}
+      />
+    );
+  }
 
   // Render Screen 14 (Welcome / Profile Select)
   if (activeRole === 'profile_select') {
@@ -115,7 +167,7 @@ export const App = () => {
   // ----------------------------------------------------
   // RENDER MODO NIÑOS (Screens 11, 12, 13)
   // ----------------------------------------------------
-  if (activeRole === 'child') {
+  if (activeRole === 'child' && activeChild) {
     return (
       <div className="min-h-screen bg-[#FDFBF7] flex flex-col justify-between">
         
@@ -303,11 +355,11 @@ export const App = () => {
             }}
             onAssignTaskToChild={(task) => {
               setAssignMasterTask(task);
-              setAssignMasterChildId(controlChild.id);
+              setAssignMasterChildId(controlChild?.id || null);
               setIsAssignMasterOpen(true);
             }}
             onInjectRoutineToChild={(routine) => {
-              setInjectRoutineChildId(controlChild.id);
+              setInjectRoutineChildId(controlChild?.id || null);
               setInjectRoutineId(routine.id);
               setIsInjectRoutineOpen(true);
             }}
@@ -341,6 +393,7 @@ export const App = () => {
           <HouseholdSettings
             onOpenAddChild={() => setIsAddChildOpen(true)}
             onOpenAddTutor={() => setIsAddTutorOpen(true)}
+            onOpenInviteParent={() => setIsInviteParentOpen(true)}
           />
         )}
       </main>
@@ -517,13 +570,13 @@ export const App = () => {
       <QuickTaskModal
         isOpen={isQuickTaskOpen}
         onClose={() => setIsQuickTaskOpen(false)}
-        childId={quickTaskChildId || controlChild.id}
+        childId={quickTaskChildId || controlChild?.id || null}
       />
 
       <InjectRoutineModal
         isOpen={isInjectRoutineOpen}
         onClose={() => setIsInjectRoutineOpen(false)}
-        targetChildId={injectRoutineChildId || controlChild.id}
+        targetChildId={injectRoutineChildId || controlChild?.id || null}
         initialRoutineId={injectRoutineId}
         onTriggerDuplicateModal={(childId, routineId, dups, scheduleType, scheduleDetails) => {
           setDuplicateContext({ childId, routineId, duplicates: dups, scheduleType, scheduleDetails });
@@ -535,7 +588,7 @@ export const App = () => {
         isOpen={isAssignMasterOpen}
         onClose={() => setIsAssignMasterOpen(false)}
         targetTask={assignMasterTask}
-        targetChildId={assignMasterChildId || controlChild.id}
+        targetChildId={assignMasterChildId || controlChild?.id || null}
         onTriggerDuplicateModal={(childId, task, scheduleType, details) => {
           setDuplicateContext({
             childId,
@@ -557,6 +610,11 @@ export const App = () => {
       <AddTutorModal
         isOpen={isAddTutorOpen}
         onClose={() => setIsAddTutorOpen(false)}
+      />
+
+      <InviteParentModal
+        isOpen={isInviteParentOpen}
+        onClose={() => setIsInviteParentOpen(false)}
       />
 
       <RewardEditorModal

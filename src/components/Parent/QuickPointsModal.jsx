@@ -6,7 +6,7 @@ import { useApp } from '../../context/AppContext';
 
 export const QuickPointsModal = ({ isOpen, onClose, initialIsBonus = true }) => {
   const { data, applyQuickPoints } = useApp();
-  const [selectedChildId, setSelectedChildId] = useState(data.children[0]?.id || 'child-mateo');
+  const [selectedChildId, setSelectedChildId] = useState(data.children[0]?.id || '');
   const [isBonus, setIsBonus] = useState(initialIsBonus);
   const [pointsInput, setPointsInput] = useState('10');
   const [reason, setReason] = useState('');

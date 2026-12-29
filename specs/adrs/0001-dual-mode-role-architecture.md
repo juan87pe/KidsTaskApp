@@ -1,18 +1,18 @@
-# ADR 0001: Arquitectura de Doble Modo (Padres vs Niños) con Barrera PIN
+# ADR 0001: Arquitectura de Doble Modo (Padres vs Niños) con Google Auth y Barrera PIN
 
 > **Estado:** Aceptado  
-> **Fecha:** 2026-08-28 (Actualizado: 2026-11-14)  
+> **Fecha:** 2026-08-28 (Actualizado: 2026-12-27)  
 > **Decisores:** Equipo de Arquitectura KidsTaskApp  
 
 ---
 
 ## 1. Contexto y Problema
 
-En un entorno familiar de dispositivo compartido, los niños interactúan directamente con la aplicación para ver y marcar sus tareas. Es necesario evitar que desde la UI infantil modifiquen configuraciones, se acrediten puntos de forma unilateral, creen premios o eliminen sanciones. Al mismo tiempo, la experiencia para los niños debe ser fluida, sin contraseñas complejas ni logins de correo electrónico.
+En un entorno familiar multidispositivo (celulares/tablets/PC), los padres necesitan autenticar y sincronizar el hogar con su cuenta de Google en la nube (Firebase Auth + Cloud Firestore en plan gratuito Spark), mientras que dentro del hogar los niños deben entrar en 1-tap sin contraseñas complejas. Además, en la fase actual de lanzamiento se habilita **únicamente la opción de PIN de 4 dígitos** para acceder al panel parental (la biometría WebAuthn queda diferida).
 
 ### Metas y No-Metas
-- **Metas:** Entrada directa en 1-tap al modo infantil (`'child'`), barrera PIN de 4 dígitos con hash criptográfico en cliente + backoff tras 3 fallos, respaldo biométrico WebAuthn y guardas de rol `activeRole === 'parent'` en los despachadores de `AppContext`.
-- **No-Metas (v1.0):** RBAC criptográfico con servidor capaz de resistir inspección manual de `localStorage` o DevTools en un dispositivo ya desbloqueado (planificado para v2.0 con backend).
+- **Metas:** Autenticación multidispositivo con cuenta de Google (Firebase Auth), sincronización en tiempo real del hogar en Cloud Firestore, onboarding inicial limpio (tareas y plantillas vacías, sin datos demo), entrada directa en 1-tap al modo infantil (`'child'`) y barrera parental basada **exclusivamente en PIN de 4 dígitos** con hash SHA-256 + salt y backoff tras 3 fallos.
+- **No-Metas (fase actual):** Recuperación biométrica WebAuthn activa en UI (diferida hasta después del lanzamiento con PIN), login individual por correo/contraseña para niños.
 
 ---
 

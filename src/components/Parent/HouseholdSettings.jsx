@@ -1,29 +1,43 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Users, Shield, Key, Plus, Trash2, Edit2, RotateCcw, Check, Sparkles, Fingerprint } from 'lucide-react';
+import { Key, Plus, Trash2, RotateCcw, Check, Cloud, LogOut, Home, Link2 } from 'lucide-react';
 import { GlassCard } from '../Common/GlassCard';
 import { ChunkyButton } from '../Common/ChunkyButton';
 import { AutoLiquidationModal } from './AutoLiquidationModal';
 import { ConfirmActionModal } from '../Common/ConfirmActionModal';
 
-export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
+export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor, onOpenInviteParent }) => {
   const {
     data,
-    saveChild,
+    authUser,
+    cloudFamilyId,
+    signOutUser,
     deleteChild,
     updateFamilySettings,
-    registerWebAuthn,
     resetAllData
   } = useApp();
 
+  const canInviteByGoogle = Boolean(
+    cloudFamilyId && authUser && (!data.family?.ownerUid || data.family.ownerUid === authUser.uid)
+  );
+
+  const [familyNameInput, setFamilyNameInput] = useState(data.family?.name || '');
+  const [familySavedMessage, setFamilySavedMessage] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [confirmDeleteChild, setConfirmDeleteChild] = useState(null);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [pinSavedMessage, setPinSavedMessage] = useState(false);
-  const [biometricStatus, setBiometricStatus] = useState('');
   const [isAutoLiqModalOpen, setIsAutoLiqModalOpen] = useState(false);
   const [pendingRule, setPendingRule] = useState('daily_reset');
   const [ruleError, setRuleError] = useState('');
+
+  const handleSaveFamilyName = async (e) => {
+    e.preventDefault();
+    if (!familyNameInput.trim()) return;
+    await updateFamilySettings({ name: familyNameInput.trim() });
+    setFamilySavedMessage(true);
+    setTimeout(() => setFamilySavedMessage(false), 2000);
+  };
 
   const handleSavePin = async (e) => {
     e.preventDefault();
@@ -32,15 +46,6 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
       setPinInput('');
       setPinSavedMessage(true);
       setTimeout(() => setPinSavedMessage(false), 2000);
-    }
-  };
-
-  const handleRegisterWebAuthn = async () => {
-    const res = await registerWebAuthn();
-    if (res?.ok) {
-      setBiometricStatus('¡Biometría registrada correctamente!');
-    } else {
-      setBiometricStatus(res?.error || 'No se pudo registrar la biometría.');
     }
   };
 
@@ -85,6 +90,56 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
         </p>
       </div>
 
+      {/* 0. Cuenta & Sincronización Multidispositivo */}
+      <GlassCard className="p-5 border-2 border-slate-200 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <Home size={18} className="text-[#4A90E2]" />
+            <h3 className="font-extrabold text-base text-[#1E3A5F]">
+              Hogar & Cuenta
+            </h3>
+          </div>
+          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+            cloudFamilyId ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+          }`}>
+            <Cloud size={12} />
+            {cloudFamilyId ? 'Sincronizado en la nube' : 'Modo Local'}
+          </span>
+        </div>
+
+        <form onSubmit={handleSaveFamilyName} className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={familyNameInput}
+            onChange={(e) => setFamilyNameInput(e.target.value)}
+            aria-label="Nombre de la familia"
+            placeholder="Nombre de tu familia"
+            className="flex-1 min-w-[180px] p-2.5 rounded-squircle-sm bg-white border-2 border-slate-200 text-sm font-bold text-[#1E3A5F] focus:border-[#4A90E2] focus:outline-none"
+          />
+          <ChunkyButton variant="sky" size="sm" type="submit" className="text-xs font-bold">
+            Guardar Nombre
+          </ChunkyButton>
+          {familySavedMessage && (
+            <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+              <Check size={14} /> ¡Guardado!
+            </span>
+          )}
+        </form>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-500">
+          <span className="font-semibold">
+            {authUser?.email ? `Cuenta Google: ${authUser.email}` : 'Los datos se guardan en este dispositivo.'}
+          </span>
+          <button
+            type="button"
+            onClick={signOutUser}
+            className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-800 transition"
+          >
+            <LogOut size={13} /> {authUser ? 'Cerrar sesión de Google' : 'Ir a pantalla de acceso'}
+          </button>
+        </div>
+      </GlassCard>
+
       {/* 1. Sección Hijos del Hogar */}
       <GlassCard className="p-5 border-2 border-slate-200">
         <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
@@ -106,6 +161,11 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
         </div>
 
         <div className="space-y-2.5">
+          {data.children.length === 0 && (
+            <p className="text-xs font-semibold text-slate-500 bg-slate-50 border border-dashed border-slate-300 rounded-squircle-sm p-3 text-center">
+              Aún no hay hijos registrados. Pulsa &ldquo;Agregar Hijo&rdquo; para comenzar.
+            </p>
+          )}
           {data.children.map(child => (
             <div
               key={child.id}
@@ -156,14 +216,26 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
             </h3>
           </div>
 
-          <ChunkyButton
-            variant="gray"
-            size="sm"
-            onClick={onOpenAddTutor}
-            className="text-xs font-bold"
-          >
-            <Plus size={14} /> Agregar Tutor
-          </ChunkyButton>
+          <div className="flex flex-wrap items-center gap-2">
+            {canInviteByGoogle && onOpenInviteParent && (
+              <ChunkyButton
+                variant="sky"
+                size="sm"
+                onClick={onOpenInviteParent}
+                className="text-xs font-bold"
+              >
+                <Link2 size={14} /> Invitar con Google
+              </ChunkyButton>
+            )}
+            <ChunkyButton
+              variant="gray"
+              size="sm"
+              onClick={onOpenAddTutor}
+              className="text-xs font-bold"
+            >
+              <Plus size={14} /> Agregar Tutor
+            </ChunkyButton>
+          </div>
         </div>
 
         <div className="space-y-2.5">
@@ -301,6 +373,7 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
         <form onSubmit={handleSavePin} className="flex items-center gap-3">
           <input
             type="password"
+            inputMode="numeric"
             maxLength={4}
             value={pinInput}
             onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
@@ -323,39 +396,15 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
             </span>
           )}
         </form>
-
-        <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs text-slate-500">
-            <span className="font-bold text-[#1E3A5F] block">Respaldo Biométrico (WebAuthn)</span>
-            <span>
-              {data.family?.webAuthnCredentialId
-                ? 'Credencial registrada en este dispositivo'
-                : 'Registra tu huella/Face ID para recuperar el PIN si lo olvidas'}
-            </span>
-          </div>
-          <ChunkyButton
-            variant="sky"
-            size="sm"
-            type="button"
-            onClick={handleRegisterWebAuthn}
-            className="text-xs font-bold flex items-center gap-1.5"
-          >
-            <Fingerprint size={14} />
-            <span>{data.family?.webAuthnCredentialId ? 'Re-registrar Biometría' : 'Registrar Biometría'}</span>
-          </ChunkyButton>
-          {biometricStatus && (
-            <p className="w-full text-xs font-bold text-sky-700 mt-1">{biometricStatus}</p>
-          )}
-        </div>
       </GlassCard>
 
-      {/* 5. Peligro: Reiniciar Datos Demo */}
+      {/* 5. Peligro: Reiniciar Configuración */}
       <div className="pt-2 text-center">
         <button
           onClick={() => setConfirmResetAll(true)}
           className="text-xs font-bold text-slate-400 hover:text-rose-600 flex items-center justify-center gap-1 mx-auto transition"
         >
-          <RotateCcw size={13} /> Restablecer datos de prueba iniciales
+          <RotateCcw size={13} /> Reiniciar configuración del hogar
         </button>
       </div>
 
@@ -379,9 +428,9 @@ export const HouseholdSettings = ({ onOpenAddChild, onOpenAddTutor }) => {
       <ConfirmActionModal
         isOpen={confirmResetAll}
         onClose={() => setConfirmResetAll(false)}
-        title="⚠️ ¿Restablecer todos los datos?"
-        description="Se volverán a cargar los datos iniciales de demostración y se perderán los cambios locales actuales."
-        confirmLabel="Sí, restablecer todo"
+        title="⚠️ ¿Reiniciar configuración del hogar?"
+        description="Se borrarán los datos locales actuales y volverás al asistente inicial para configurar tu hogar desde cero."
+        confirmLabel="Sí, reiniciar"
         confirmVariant="coral"
         onConfirm={() => {
           resetAllData();
