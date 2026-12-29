@@ -162,17 +162,7 @@ service cloud.firestore {
     function isValidMemberUidList(uids) {
       return uids is list
         && uids.size() >= 1
-        && uids.size() <= 10
-        && (uids.size() < 1 || isValidUid(uids[0]))
-        && (uids.size() < 2 || isValidUid(uids[1]))
-        && (uids.size() < 3 || isValidUid(uids[2]))
-        && (uids.size() < 4 || isValidUid(uids[3]))
-        && (uids.size() < 5 || isValidUid(uids[4]))
-        && (uids.size() < 6 || isValidUid(uids[5]))
-        && (uids.size() < 7 || isValidUid(uids[6]))
-        && (uids.size() < 8 || isValidUid(uids[7]))
-        && (uids.size() < 9 || isValidUid(uids[8]))
-        && (uids.size() < 10 || isValidUid(uids[9]));
+        && uids.size() <= 10;
     }
 
     function isMemberOfFamily(docData) {
@@ -292,7 +282,7 @@ service cloud.firestore {
         && isValidDateString(fam.createdAt);
     }
 
-    function isValidFamilyDoc(data, familyId) {
+    function hasValidFamilyRootBounds(data) {
       return data.keys().hasAll([
           'family',
           'tutors',
@@ -306,6 +296,21 @@ service cloud.firestore {
           'calendarHistory',
           'transactions'
         ])
+        && isValidList(data.tutors, 50)
+        && isValidList(data.children, 50)
+        && isValidList(data.masterTasks, 500)
+        && isValidList(data.masterRoutines, 200)
+        && isValidList(data.todayAssignments, 500)
+        && (!('scheduledTasks' in data) || isValidList(data.scheduledTasks, 500))
+        && isValidList(data.rewards, 300)
+        && isValidList(data.pendingRedemptions, 500)
+        && isValidList(data.coupons, 1000)
+        && (data.calendarHistory is map && data.calendarHistory.size() <= 2000)
+        && isValidList(data.transactions, 5000);
+    }
+
+    function isValidFamilyDocOnCreate(data, familyId) {
+      return hasValidFamilyRootBounds(data)
         && data.keys().hasOnly([
           'family',
           'tutors',
@@ -322,18 +327,25 @@ service cloud.firestore {
           'transactions'
         ])
         && isValidFamilyMeta(data.family, familyId)
-        && isValidList(data.tutors, 50)
-        && isValidList(data.children, 50)
-        && isValidList(data.masterTasks, 500)
-        && isValidList(data.masterRoutines, 200)
-        && isValidList(data.todayAssignments, 500)
-        && (!('scheduledTasks' in data) || isValidList(data.scheduledTasks, 500))
-        && isValidList(data.rewards, 300)
-        && isValidList(data.pendingRedemptions, 500)
-        && isValidList(data.coupons, 1000)
-        && (data.calendarHistory is map && data.calendarHistory.size() <= 2000)
-        && (!('lastResetDate' in data) || isValidShortDateOrNull(data.lastResetDate))
-        && isValidList(data.transactions, 5000);
+        && (!('lastResetDate' in data) || isValidShortDateOrNull(data.lastResetDate));
+    }
+
+    function isValidFamilyDocOnUpdate(data, familyId) {
+      return hasValidFamilyRootBounds(data)
+        && data.family is map
+        && !('masterPin' in data.family)
+        && 'id' in data.family
+        && data.family.id == familyId
+        && 'name' in data.family
+        && isValidBoundedString(data.family.name, 1, 120)
+        && 'ownerUid' in data.family
+        && 'memberUids' in data.family
+        && isValidMemberUidList(data.family.memberUids)
+        && data.family.ownerUid in data.family.memberUids
+        && 'pointsRule' in data.family
+        && data.family.pointsRule in ['continuous', 'cumulative', 'daily_reset', 'weekly_reset']
+        && 'onboardingCompleted' in data.family
+        && data.family.onboardingCompleted is bool;
     }
 
     function isValidInvite(data) {
@@ -382,11 +394,14 @@ service cloud.firestore {
     }
 
     function isValidTutorsOnJoin(oldTutors, newTutors, familyId, inviteData) {
-      return newTutors == oldTutors
-        || (
-          newTutors.size() == oldTutors.size() + 1
-          && newTutors == oldTutors.concat([newTutors[oldTutors.size()]])
-          && isValidJoinedTutor(newTutors[oldTutors.size()], familyId, inviteData)
+      return oldTutors is list
+        && (
+          newTutors == oldTutors
+          || (
+            newTutors.size() == oldTutors.size() + 1
+            && newTutors == oldTutors.concat([newTutors[oldTutors.size()]])
+            && isValidJoinedTutor(newTutors[oldTutors.size()], familyId, inviteData)
+          )
         );
     }
 
@@ -400,7 +415,7 @@ service cloud.firestore {
         && getAfter(invitePath).data.status == 'accepted'
         && getAfter(invitePath).data.acceptedByUid == request.auth.uid
         && isValidDateString(getAfter(invitePath).data.acceptedAt)
-        && isValidFamilyDoc(newData, familyId)
+        && isValidFamilyDocOnUpdate(newData, familyId)
         && newData.diff(oldData).affectedKeys().hasOnly(['family', 'tutors'])
         && newData.family.diff(oldData.family).affectedKeys().hasOnly(['memberUids', 'lastAcceptedInviteCode'])
         && newData.family.memberUids == oldData.family.memberUids.concat([request.auth.uid])
@@ -426,7 +441,7 @@ service cloud.firestore {
       return isAuthenticated()
         && isMemberOfFamily(oldData)
         && isMemberOfFamily(newData)
-        && isValidFamilyDoc(newData, familyId)
+        && isValidFamilyDocOnUpdate(newData, familyId)
         // Immutable identity & ownership fields
         && newData.family.id == oldData.family.id
         && newData.family.ownerUid == oldData.family.ownerUid
@@ -436,6 +451,19 @@ service cloud.firestore {
         && (
           isFamilyOwner(oldData)
           || newData.family.memberUids == oldData.family.memberUids
+        )
+        // Validate sensitive/complex family subfields only when modified
+        && (
+          !newData.family.diff(oldData.family).affectedKeys().hasAny(['masterPinHash', 'masterPinSalt'])
+          || (
+            ('masterPinHash' in newData.family) == ('masterPinSalt' in newData.family)
+            && (!('masterPinHash' in newData.family) || isValidBoundedString(newData.family.masterPinHash, 1, 128))
+            && (!('masterPinSalt' in newData.family) || isValidBoundedString(newData.family.masterPinSalt, 1, 128))
+          )
+        )
+        && (
+          !newData.family.diff(oldData.family).affectedKeys().hasAny(['autoLiquidation'])
+          || isValidAutoLiquidation(newData.family.autoLiquidation)
         );
     }
 
@@ -456,7 +484,7 @@ service cloud.firestore {
 
       allow create: if isAuthenticated()
         && isValidId(familyId)
-        && isValidFamilyDoc(request.resource.data, familyId)
+        && isValidFamilyDocOnCreate(request.resource.data, familyId)
         && request.resource.data.family.ownerUid == request.auth.uid
         && request.resource.data.family.memberUids.size() == 1
         && request.resource.data.family.memberUids[0] == request.auth.uid;
