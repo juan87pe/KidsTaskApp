@@ -78,6 +78,23 @@ function stripUndefinedDeep(value) {
   return value;
 }
 
+/**
+ * Serialización JSON canónica (ordena claves recursivamente) para evitar
+ * falsos positivos al comparar estado local con snapshots de Firestore.
+ */
+function canonicalStringify(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalStringify).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value)
+      .filter((k) => value[k] !== undefined)
+      .sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalStringify(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 function getTodayStr() {
   const now = new Date();
   const y = now.getFullYear();
@@ -166,9 +183,13 @@ export const AppProvider = ({ children }) => {
   });
 
   const lastCloudJsonRef = useRef('');
+  const latestLocalJsonRef = useRef('');
+  const isDirtyRef = useRef(false);
+  const pendingWritesRef = useRef(0);
   const cloudSyncTimerRef = useRef(null);
   const familyUnsubRef = useRef(null);
   const usingLocalModeRef = useRef(false);
+  const showToastRef = useRef(null);
 
   // Navigation & Role State ('profile_select' | 'child' | 'parent')
   const [activeRole, setActiveRole] = useState('profile_select');
@@ -211,6 +232,10 @@ export const AppProvider = ({ children }) => {
       }, durationMs);
     }
   }, []);
+
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
 
   useEffect(() => () => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -287,21 +312,34 @@ export const AppProvider = ({ children }) => {
           setAuthMode('onboarding');
           return;
         }
+        // Ignorar ecos locales pendientes o snapshots antiguos mientras hay cambios locales sin confirmar
+        if (snap.metadata?.hasPendingWrites) {
+          return;
+        }
+        if (isDirtyRef.current || pendingWritesRef.current > 0) {
+          return;
+        }
         const remote = snap.data();
-        const serialized = JSON.stringify(remote);
+        if (remote?.family?.id && remote.family.id !== familyId) {
+          return;
+        }
+        const cleanRemote = stripUndefinedDeep(remote);
+        const serialized = canonicalStringify(cleanRemote);
         if (serialized !== lastCloudJsonRef.current) {
           lastCloudJsonRef.current = serialized;
           const todayStr = getTodayStr();
-          const pointsRule = remote.family?.pointsRule || 'continuous';
-          const transactions = remote.transactions || [];
+          const pointsRule = cleanRemote.family?.pointsRule || 'continuous';
+          const transactions = cleanRemote.transactions || [];
           const normalized = {
-            ...remote,
-            coupons: remote.coupons || [],
-            scheduledTasks: remote.scheduledTasks || [],
-            children: (remote.children || []).map(c =>
+            ...cleanRemote,
+            coupons: cleanRemote.coupons || [],
+            scheduledTasks: cleanRemote.scheduledTasks || [],
+            children: (cleanRemote.children || []).map(c =>
               projectChildFromLedger(c, transactions, pointsRule, todayStr)
             )
           };
+          latestLocalJsonRef.current = canonicalStringify(stripUndefinedDeep(normalized));
+          lastCloudJsonRef.current = latestLocalJsonRef.current;
           setData(normalized);
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
@@ -385,19 +423,49 @@ export const AppProvider = ({ children }) => {
     if (IS_TEST_ENV || !isFirebaseConfigured || !db || !authUser || !cloudFamilyId || authMode !== 'ready') {
       return undefined;
     }
+    if (data?.family?.id !== cloudFamilyId) {
+      return undefined;
+    }
     const cleanPayload = stripUndefinedDeep(data);
-    const serialized = JSON.stringify(cleanPayload);
-    if (serialized === lastCloudJsonRef.current) return undefined;
+    const serialized = canonicalStringify(cleanPayload);
+    latestLocalJsonRef.current = serialized;
+    if (serialized === lastCloudJsonRef.current) {
+      isDirtyRef.current = false;
+      return undefined;
+    }
+    isDirtyRef.current = true;
     if (cloudSyncTimerRef.current) clearTimeout(cloudSyncTimerRef.current);
     cloudSyncTimerRef.current = setTimeout(() => {
-      lastCloudJsonRef.current = serialized;
-      setDoc(doc(db, 'families', cloudFamilyId), cleanPayload).catch((err) => {
-        console.error('Error guardando en Firestore:', err);
-        lastCloudJsonRef.current = '';
-      });
-    }, 250);
+      cloudSyncTimerRef.current = null;
+      const payloadToSend = cleanPayload;
+      const serializedToSend = serialized;
+      pendingWritesRef.current += 1;
+      setDoc(doc(db, 'families', cloudFamilyId), payloadToSend)
+        .then(() => {
+          lastCloudJsonRef.current = serializedToSend;
+          if (latestLocalJsonRef.current === serializedToSend) {
+            isDirtyRef.current = false;
+          }
+        })
+        .catch((err) => {
+          console.error('Error guardando en Firestore:', err);
+          isDirtyRef.current = false;
+          const code = err?.code || 'unknown';
+          showToastRef.current?.({
+            message: `Error al guardar en la nube (${code}). Revisa tu conexión o permisos.`,
+            variant: 'warning',
+            durationMs: 8000
+          });
+        })
+        .finally(() => {
+          pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+        });
+    }, 150);
     return () => {
-      if (cloudSyncTimerRef.current) clearTimeout(cloudSyncTimerRef.current);
+      if (cloudSyncTimerRef.current) {
+        clearTimeout(cloudSyncTimerRef.current);
+        cloudSyncTimerRef.current = null;
+      }
     };
   }, [data, authUser, cloudFamilyId, authMode]);
 
@@ -457,6 +525,9 @@ export const AppProvider = ({ children }) => {
       cloudSyncTimerRef.current = null;
     }
     lastCloudJsonRef.current = '';
+    latestLocalJsonRef.current = '';
+    isDirtyRef.current = false;
+    pendingWritesRef.current = 0;
     setCloudFamilyId(null);
     usingLocalModeRef.current = false;
     setActiveRole('profile_select');
@@ -519,8 +590,11 @@ export const AppProvider = ({ children }) => {
           displayName: tutorName || authUser.displayName || '',
           updatedAt: new Date().toISOString()
         });
-        lastCloudJsonRef.current = JSON.stringify(cleanPayload);
-        subscribeToFamily(familyId);
+        const canon = canonicalStringify(cleanPayload);
+        lastCloudJsonRef.current = canon;
+        latestLocalJsonRef.current = canon;
+        isDirtyRef.current = false;
+        pendingWritesRef.current = 0;
       } catch (err) {
         console.error('Error creando familia en Firestore:', err);
         return { ok: false, error: 'No se pudo guardar tu familia en Firebase. Verifica tu conexión y las reglas de Firestore.' };
@@ -540,6 +614,9 @@ export const AppProvider = ({ children }) => {
     setAuthMode('ready');
     setActiveRole('parent');
     setActiveParentTab('parent_dash');
+    if (isFirebaseConfigured && db && authUser) {
+      subscribeToFamily(familyId);
+    }
     return { ok: true };
   };
 
@@ -699,6 +776,9 @@ export const AppProvider = ({ children }) => {
       await batch.commit();
       clearPendingInviteCode();
       lastCloudJsonRef.current = '';
+      latestLocalJsonRef.current = '';
+      isDirtyRef.current = false;
+      pendingWritesRef.current = 0;
       subscribeToFamily(invite.familyId);
       setAuthMode('ready');
       setActiveRole('parent');
