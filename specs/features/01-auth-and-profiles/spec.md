@@ -37,6 +37,8 @@
 
 ### [REQ-AUTH-010] Autenticación Multidispositivo con Cuenta de Google (Firebase Auth)
 - **CUANDO** la aplicación esté configurada con Firebase (`VITE_FIREBASE_*`), el sistema deberá presentar una pantalla de inicio de sesión (`AuthScreen`) con el botón *"Continuar con Google"* mediante Firebase Auth (`GoogleAuthProvider`). **CUANDO** el usuario inicie sesión, el sistema deberá vincular su `uid` en `users/{uid}` y sincronizar en tiempo real el documento familiar `families/{familyId}` mediante Cloud Firestore (`onSnapshot`).
+- **MIENTRAS** existan cambios locales pendientes de confirmación en Cloud Firestore, el sistema no deberá sobrescribir el estado local con *snapshots* remotos anteriores ni cancelar el guardado pendiente.
+- **SI** Cloud Firestore rechaza una escritura, **ENTONCES** el sistema deberá mostrar un aviso visible con el código de error devuelto sin silenciarlo.
 
 ### [REQ-AUTH-011] Onboarding Inicial Limpio (Sin Datos de Prueba)
 - **CUANDO** una cuenta autenticada o sesión local nueva no posea una familia registrada, el sistema deberá iniciar el asistente `FamilyOnboarding` para configurar: nombre del hogar, nombre del padre/madre administrador, PIN maestro de 4 dígitos (con confirmación), regla de puntos y, opcionalmente, el primer hijo. Al completarse, **las tareas maestras (`masterTasks`), rutinas/plantillas (`masterRoutines`), asignaciones del día (`todayAssignments`), premios (`rewards`), historial (`calendarHistory`) y transacciones (`transactions`) deberán iniciar vacíos**.

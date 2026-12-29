@@ -2,32 +2,33 @@
 
 > **Módulo:** `non-functional/security`  
 > **Estándar:** STRIDE & Principios de Privacidad Infantil  
-> **Última Actualización:** 2026-11-14  
+> **Última Actualización:** 2026-12-29  
 
 ---
 
-## 1. Modelo de Amenazas STRIDE (v1.0 Local-First)
+## 1. Modelo de Amenazas STRIDE (v2.0 Firebase + Dispositivo Compartido)
 
-| Amenaza (STRIDE) | Vector Potencial | Mitigación Implementada (v1.0) |
+| Amenaza (STRIDE) | Vector Potencial | Mitigación Implementada (v2.0) |
 | :--- | :--- | :--- |
-| **Spoofing (Suplantación)** | Un niño intentando acceder al panel parental para autoaprobarse tareas o cambiarse puntos. | Compuerta modal de PIN de 4 dígitos (`PinGateModal`) validado contra hash con salt (`PBKDF2`/`SHA-256` vía Web Crypto API) y respaldo biométrico WebAuthn real del dispositivo. |
-| **Tampering (Manipulación)** | Alteración no autorizada del saldo de puntos desde la UI o llamadas accidentales. | Saldo proyectado desde el ledger append-only (`transactions`) y guardas `activeRole === 'parent'` en mutadores administrativos de `AppContext` (sin exportar `setData` crudo). |
+| **Spoofing (Suplantación)** | Acceso no autorizado a un hogar desde internet o niño intentando entrar al panel parental. | **En la nube:** Firebase Auth (Google Sign-In) + `email_verified == true` obligatorio para aceptar invitaciones. **En dispositivo compartido:** `PinGateModal` de 4 dígitos validado contra hash SHA-256 con salt (`Web Crypto API`). *(WebAuthn diferido en UI por alcance PIN-only).* |
+| **Tampering (Manipulación)** | Alteración no autorizada del saldo, `ownerUid` o estructura familiar desde UI o cliente externo. | Saldo proyectado desde ledger append-only (`transactions`), guardas `activeRole === 'parent'` en `AppContext` (sin exportar `setData` crudo) y `firestore.rules` validando `ownerUid`/`id`/`createdAt`/`authProvider` inmutables, bloqueo de `masterPin` en texto plano, `memberUids` editable solo por el dueño y límites de tamaño en listas/mapas. |
 | **Repudiation (Repudio)** | Negativa de haber aprobado una tarea o aplicado una sanción por parte de un tutor. | Todo movimiento en el ledger registra `actor` (nombre del tutor o `'Sistema'`) y marca temporal ISO (`timestamp`). |
-| **Information Disclosure (Fuga de Información)** | Exposición de datos familiares a terceros. | Persistencia exclusivamente local en el dispositivo (`localStorage`), cero analítica de terceros y eliminación de pines demo visibles en producción. *(Sincronización multi-dispositivo con Firestore y reglas NoSQL diferida a v2.0).* |
-| **Denial of Service (Denegación de Servicio)** | Intentos masivos por fuerza bruta en el teclado PIN. | Contador persistido en `localStorage` con backoff exponencial tras 3 intentos fallidos consecutivos (`30s -> 120s -> 300s`) y feedback visual de bloqueo temporal. |
-| **Elevation of Privilege (Elevación de Privilegios)** | Invocación de acciones parentales desde contexto infantil. | Validación `activeRole === 'parent'` dentro de los despachadores administrativos de `AppContext` además de separación de rutas/vistas en `App.jsx`. |
+| **Information Disclosure (Fuga de Información)** | Lectura cruzada de datos familiares o PII (`users/{uid}`) por terceros. | Denegación por defecto en `firestore.rules`; `users/{uid}` restringido exclusivamente a `request.auth.uid == userId`; `families/{familyId}` restringido a `request.auth.uid in resource.data.family.memberUids`; `invites/{code}` legible solo por su creador o el `invitedEmail` verificado. Cero analítica ni publicidad de terceros. |
+| **Denial of Service (Denegación de Servicio)** | Fuerza bruta en el teclado PIN o payloads excesivos en Firestore. | Contador persistido en `localStorage` con backoff exponencial tras 3 intentos fallidos (`30s -> 120s -> 300s`). En Firestore, cotas máximas por lista/mapa (`children <= 50`, `tutors <= 50`, `masterTasks <= 500`, `transactions <= 5000`, `calendarHistory <= 2000`, etc.). |
+| **Elevation of Privilege (Elevación de Privilegios)** | Un invitado `tutor` intentando escalarse a `admin`, unirse sin invitación o modificar `memberUids`. | `firestore.rules` verifica en `writeBatch` atómico que `tutor.role == invite.role`, que solo se añade el propio `uid` (`concat([request.auth.uid])`), que `invite.status` transiciona `pending -> accepted` y que solo `ownerUid` modifica `memberUids` o elimina la familia. |
 
 ---
 
-## 2. Límite de Confianza (Trust Boundary v1.0)
+## 2. Límite de Confianza (Trust Boundary v2.0)
 
-- **Alcance Real en Cliente:** En v1.0 (SPA 100% local sin backend), las medidas anteriores constituyen una **barrera parental robusta de dispositivo compartido** frente a uso infantil normal y fuerza bruta en UI.
-- **Fuera de Alcance de Cliente Puro:** Un usuario con acceso técnico directo a DevTools del navegador en un equipo desbloqueado podría inspeccionar o modificar `localStorage`. El aislamiento criptográfico resistente a DevTools y la autenticación de servidor pertenecen a la **Hoja de Ruta v2.0**.
+- **Entre familias (Servidor / Firestore):** Aislamiento garantizado por Firebase Auth + `firestore.rules` (en producción en `kidstaskapp-familia-juan`).
+- **Dentro del mismo hogar (Cliente):** La validación del PIN de 4 dígitos y la separación entre Modo Niño y Modo Padres ocurren en el cliente sobre el dispositivo compartido. Cualquier cuenta Google incluida en `family.memberUids` tiene permisos de lectura/escritura sobre el documento `families/{familyId}`; en el equipo infantil se inicia sesión con la cuenta del padre y se deja en `ProfileSelector` + PIN.
+- **Estado de `firestore.rules` (prototipo auditado):** En `update` se valida el esquema central y los campos sensibles (`masterPinHash`/`masterPinSalt`, `autoLiquidation`) solo cuando cambian, evitando bloqueos en campos inalterados. Pendiente suite automatizada con emulador Firestore (`@firebase/rules-unit-testing`, `TASK-AUTH-19`) cuando Java esté disponible.
 
 ---
 
 ## 3. Privacidad y Protección de Menores
 
-1. **Minimización de Datos Infantiles:** No se recopila información personal sensible, correos electrónicos de menores ni geolocalización (alineado con principios de privacidad infantil; no se declara certificación legal formal).
-2. **Cero Publicidad / Cero Rastreadores:** Prohibición de SDKs de monetización publicitaria o telemetría de terceros.
-3. **Imágenes y Recursos:** Se emplean exclusivamente iconos SVG libres (`lucide-react`) y avatares predeterminados para evitar la subida de fotografías de menores.
+1. **Minimización de Datos Infantiles:** No se recopila correo electrónico de menores ni geolocalización (solo nombre, avatar y progreso de tareas).
+2. **Cero Publicidad / Cero Rastreadores:** Prohibición de SDKs de monetización publicitaria o telemetría comercial.
+3. **Imágenes y Recursos:** Exclusivamente iconos SVG libres (`lucide-react` y `/icon.svg`) y avatares predeterminados para evitar la subida de fotografías de menores.

@@ -94,8 +94,10 @@
         "lastAcceptedInviteCode": { "type": ["string", "null"] },
         "pointsRule": {
           "type": "string",
-          "enum": ["continuous", "daily_reset", "weekly_reset"]
+          "enum": ["continuous", "cumulative", "daily_reset", "weekly_reset"]
         },
+        "activeTutorId": { "type": ["string", "null"] },
+        "onboardingCompleted": { "type": "boolean" },
         "autoLiquidation": {
           "type": "object",
           "properties": {
@@ -121,8 +123,10 @@
       "properties": {
         "id": { "type": "string" },
         "familyId": { "type": "string" },
+        "uid": { "type": ["string", "null"] },
         "name": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
+        "email": { "type": "string" },
+        "avatar": { "type": "string" },
         "role": { "type": "string", "enum": ["admin", "tutor"] }
       }
     },
@@ -137,8 +141,54 @@
         "currentPoints": { "type": "integer", "minimum": 0 },
         "totalPointsEarned": { "type": "integer", "minimum": 0 },
         "completedTasksCount": { "type": "integer", "minimum": 0 },
+        "baseCompletedTasks": { "type": "integer", "minimum": 0 },
         "colorTheme": { "type": "string" },
+        "bgColor": { "type": "string" },
+        "borderColor": { "type": "string" },
         "level": { "type": ["string", "integer"] }
+      }
+    },
+    "UserMapping": {
+      "type": "object",
+      "description": "Documento privado en Firestore: users/{userId}",
+      "required": ["familyId", "email", "displayName", "updatedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "familyId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Invite": {
+      "type": "object",
+      "description": "Documento de invitación en Firestore: invites/{inviteCode}",
+      "required": [
+        "familyId",
+        "familyName",
+        "invitedEmail",
+        "role",
+        "createdByUid",
+        "createdByName",
+        "createdAt",
+        "expiresAt",
+        "status",
+        "acceptedByUid",
+        "acceptedAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "familyId": { "type": "string" },
+        "familyName": { "type": "string", "maxLength": 120 },
+        "invitedEmail": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["admin", "tutor"] },
+        "createdByUid": { "type": "string" },
+        "createdByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "acceptedByUid": { "type": ["string", "null"] },
+        "acceptedAt": { "type": ["string", "null"], "format": "date-time" }
       }
     },
     "MasterTask": {

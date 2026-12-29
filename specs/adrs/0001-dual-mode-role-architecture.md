@@ -1,7 +1,7 @@
 # ADR 0001: Arquitectura de Doble Modo (Padres vs Niños) con Google Auth y Barrera PIN
 
 > **Estado:** Aceptado  
-> **Fecha:** 2026-08-28 (Actualizado: 2026-12-27)  
+> **Fecha:** 2026-08-28 (Actualizado: 2026-12-29)  
 > **Decisores:** Equipo de Arquitectura KidsTaskApp  
 
 ---
@@ -48,11 +48,11 @@ flowchart LR
 ## 4. Consecuencias, Riesgos y Límites
 
 ### Positivas:
-- **Cero Fricción para el Niño:** Acceso instantáneo a su dashboard gamificado.
-- **Barrera Parental en Dispositivo Compartido:** Protege las operaciones administrativas desde la interfaz y añade defensa en profundidad local (hash con salt, backoff y WebAuthn real).
+- **Cero Fricción para el Niño:** Acceso instantáneo a su dashboard gamificado en dispositivos compartidos ya autenticados por los padres.
+- **Doble Capa de Protección:** Firebase Auth (Google) + `firestore.rules` (`memberUids` y `ownerUid` inmutable) aíslan los hogares en la nube, mientras que el PIN de 4 dígitos con hash SHA-256 + salt y backoff protege el panel parental en la UI del dispositivo compartido.
+- **Multi-Tutor Seguro desde Otros Equipos:** El propietario invita al segundo padre/madre mediante correo de Google verificado y código único (`invites/{inviteCode}`), realizando la unión atómica con `writeBatch` + `arrayUnion`.
 - **Soporte Multi-Hijo Fluido:** Fácil cambio de contexto entre hermanos.
 
 ### Riesgos, Límites y Mitigaciones:
-- *Límite de Confianza (v1.0 Local-First):* Sin servidor remoto, un usuario avanzado con acceso a DevTools podría inspeccionar o editar `localStorage`. Se documenta explícitamente que la barrera v1.0 es de nivel dispositivo compartido; el aislamiento criptográfico en servidor corresponde a v2.0.
-- *Riesgo:* Olvido del PIN maestro por parte del padre.
-- *Mitigación:* Se implementa un mecanismo de **Recuperación por Biometría del Dispositivo (WebAuthn: Huella Digital / Face ID / Windows Hello)**. Si el tutor olvida su PIN y tiene credencial WebAuthn registrada, pulsa *"¿Olvidaste tu PIN?"*, valida su biometría ante el sistema operativo y restablece un nuevo PIN de 4 dígitos sin servidores externos.
+- *Límite de Confianza (fase actual v2.0):* La verificación del PIN ocurre en el cliente sobre el hash almacenado, y cualquier cuenta autenticada en `memberUids` tiene permisos de lectura/escritura sobre el documento del hogar en Firestore. En el equipo de los niños se inicia sesión con la cuenta del padre y se deja en `ProfileSelector` + PIN; si en el futuro se usan cuentas de Google infantiles independientes, deberán separarse roles/claims en servidor.
+- *Recuperación de PIN (WebAuthn diferido):* Por decisión de alcance actual, en la UI parental solo está habilitado el **PIN de 4 dígitos**. La recuperación biométrica WebAuthn (huella / Face ID / Windows Hello) queda diferida en UI hasta una iteración posterior (la lógica base se conserva en `AppContext`).

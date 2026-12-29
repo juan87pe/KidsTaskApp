@@ -103,6 +103,16 @@ Cuando un usuario autenticado con "otro@gmail.com" intenta aceptar ese código
 Entonces el sistema rechaza la unión sin modificar "family.memberUids".
 ```
 
+### Escenario: Persistencia de segundo hijo y aviso ante fallo de guardado en nube [REQ-AUTH-006] [REQ-AUTH-010]
+```gherkin
+Dado que un padre autenticado con Google se encuentra en "Ajustes del Hogar" con 1 hijo registrado
+Cuando agrega un segundo hijo y existe un snapshot remoto previo en tránsito
+Entonces el estado local no se revierte mientras la escritura está pendiente
+Y el segundo hijo permanece visible tras completar el guardado y recargar la página
+Y si Cloud Firestore rechazara la escritura, se muestra un aviso visible con el código de error.
+```
+> *Nota de cobertura:* Verificado en vivo en `https://kids-task-app-ten.vercel.app/`; los tests automatizados con emulador de Firestore (`@firebase/rules-unit-testing`) siguen pendientes en `TASK-AUTH-19`.
+
 ### Escenario: Respaldo y recuperación de PIN mediante WebAuthn [REQ-AUTH-009] (Diferido)
 > Temporalmente deshabilitado en UI por alcance PIN-only. La lógica interna de `AppContext` se conserva para reactivación futura.
 

@@ -2,7 +2,7 @@
 
 > **Proyecto:** KidsTaskApp  
 > **Metodología SDD:** Spec-Anchored (Anclaje Bidireccional y Prevención de Deriva)  
-> **Estado:** En Implementación y Sincronización Activa (v1.0 Local-First PWA)  
+> **Estado:** En Producción y Sincronización Activa (v2.0 Cloud-Synced PWA — Firebase + Vercel)  
 
 ---
 

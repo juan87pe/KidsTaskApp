@@ -30,7 +30,9 @@ Todo agente de IA que interactúe con este repositorio actúa como **Ingeniero d
 | **Estilos & Tokens** | Tailwind CSS | `^3.4.17` (Tokens temáticos *Kindred Play*) |
 | **Iconografía** | Lucide React | `^1.16.0` (**Prohibido el uso de imágenes con copyright**) |
 | **Efectos Visuales** | canvas-confetti | `^1.9.4` (Celebración de logros) |
-| **Gestión de Estado** | React Context API + LocalStorage / Firestore Sync | Reactivo con persistencia local inmediata |
+| **Gestión de Estado** | React Context API + LocalStorage / Cloud Firestore | Reactivo con sync en tiempo real y caché local |
+| **Auth & Cloud Backend** | Firebase (`^13.5.1`, Plan Spark gratuito) | Google Sign-In (`firebase/auth`) + Cloud Firestore |
+| **Hosting & PWA** | Vercel (Plan Hobby) + Service Worker propio (`public/sw.js`) | `network-first` HTML, rewrite SPA seguro |
 | **Arquitectura de UI** | Chunky Tactile Design System | Radios `rounded-2xl`/`3xl`, bordes `border-b-4` |
 
 ---
@@ -50,6 +52,13 @@ Todo agente de IA que interactúe con este repositorio actúa como **Ingeniero d
 ```text
 APP DE TAREAS INFANTILES/
 ├── AGENTS.md                   # Esta constitución de IA
+├── .env.example                # Plantilla de variables VITE_FIREBASE_*
+├── .firebaserc                 # Proyecto Firebase por defecto (kidstaskapp-familia-juan)
+├── firebase.json               # Configuración Auth (Google Sign-In) y Firestore
+├── firestore.indexes.json      # Índices de Cloud Firestore
+├── firestore.rules             # Reglas de seguridad (users, families, invites)
+├── vercel.json                 # Rewrite SPA seguro y cabeceras Cache-Control
+├── public/                     # Manifiesto PWA, Service Worker (sw.js) e ícono (icon.svg)
 ├── specs/                      # Jerarquía formal de especificaciones SDD
 │   ├── constitution.md         # Visión, principios no negociables y modelo conceptual
 │   ├── index.md                # Matriz de trazabilidad y catálogo maestro
@@ -60,12 +69,13 @@ APP DE TAREAS INFANTILES/
 │   │       ├── spec.md         # Requisitos en sintaxis EARS
 │   │       ├── plan.md         # Plan técnico con checklist atómico
 │   │       └── validation.md   # Escenarios BDD / Gherkin
-│   └── non-functional/         # Seguridad (STRIDE/PIN), Rendimiento y UI Tokens
+│   └── non-functional/         # Seguridad (STRIDE/PIN/Firestore), Rendimiento y PWA
 ├── src/                        # Código fuente React
 │   ├── assets/                 # SVGs e iconos limpios
-│   ├── components/             # Componentes modulares por dominio (Parent, Kid, Common, etc.)
-│   ├── context/                # Estado global y persistencia (AppContext)
-│   ├── data/                   # Semillas y datos iniciales (initialData.js)
+│   ├── components/             # Componentes modulares (Auth, Parent, Kid, Common, etc.)
+│   ├── context/                # Estado global, Auth y sync Firestore (AppContext)
+│   ├── data/                   # Estado vacío de producción y fixture de tests (initialData.js)
+│   ├── lib/                    # Inicialización modular de Firebase (firebase.js)
 │   ├── styles/                 # Estilos Tailwind y tokens
 │   ├── App.jsx                 # Enrutador y orquestador de vistas
 │   └── main.jsx                # Punto de entrada

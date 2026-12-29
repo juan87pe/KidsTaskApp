@@ -1,6 +1,6 @@
 # Contrato de Estados y API de Contexto (`AppContext`)
 
-> **Versión:** 2.6.0  
+> **Versión:** 2.7.0  
 > **Área:** Contratos de Interfaz, Transiciones de Estado y Métodos de `AppContext`  
 
 ---
@@ -138,3 +138,28 @@ Ejecutado automáticamente al iniciar/hidratar o cruzar las `23:59:59` cuando `l
 5. **`revertPastBonusOrPenalty(dateStr, childId, itemId, itemType)` / `undoRevertPastBonusOrPenalty(...)`:** Marca `isReversed: true` y emite `retroactive_adjustment` compensatorio (usando `dateStr` en bonos de ciclo cerrado y `todayStr` en sanciones) recalibrando `netPoints` y el balance proyectado. Retorna `{ ok, revertTxId, pointDelta, txDate }` para permitir `undoRevertPastBonusOrPenalty` (vía toast `Deshacer` de 6 s).
 6. **`getMissingPastTasks()` y sincronización con `selectedCalendarDate`:** `getMissingPastTasks()` devuelve las tareas de fechas `< todayStr` con estado `'unreviewed'` o `'missed'` ordenadas de la más reciente a la más antigua. `ParentCalendarAudit.jsx` sincroniza `selectedDate`, `viewYear`, `viewMonth` y `viewMode = 'calendar'` cuando `selectedCalendarDate` se establece desde `Inicio 360°`.
 7. **Candado de edición en auditoría pasada:** `ParentCalendarAudit.jsx` mantiene `isAuditEditUnlocked = false` por defecto en fechas `< todayStr`; requiere confirmación en `ConfirmActionModal` para habilitar modificaciones/reembolsos y se re-bloquea automáticamente al cambiar de fecha, hijo o pestaña.
+
+---
+
+## 8. Autenticación Google, Invitaciones y Sincronización Firestore (`AppContext`)
+
+1. **Máquina de estados `authMode`:**
+   - `'loading'`: verificando sesión activa de Firebase Auth (`onAuthStateChanged`).
+   - `'auth'`: muestra `AuthScreen` (*Continuar con Google* o *Usar en este dispositivo* en Modo Local).
+   - `'onboarding'`: usuario sin familia en `users/{uid}` o sesión local sin `onboardingCompleted`; muestra `FamilyOnboarding` (crear hogar limpio o aceptar invitación).
+   - `'ready'`: aplicación operativa (`ProfileSelector`, Modo Niño o Modo Padres).
+2. **Métodos exportados de Auth y Onboarding:**
+   - `signInWithGoogle()`: `signInWithPopup` con fallback a `signInWithRedirect` ante popup bloqueado.
+   - `startLocalMode()`: habilita uso local con onboarding limpio sin datos demo cuando se prefiere operar sin nube.
+   - `signOutUser()`: limpia listeners/refs de sync, cierra sesión Firebase y vuelve a `'auth'`.
+   - `completeOnboarding({ familyName, tutorName, tutorAvatar, tutorEmail, pin, pointsRule, firstChild })`: genera hash SHA-256 + salt del PIN, crea `createEmptyHouseholdState()` (`masterTasks`, `masterRoutines`, `todayAssignments`, `rewards`, `calendarHistory` y `transactions` vacíos), persiste `families/{familyId}` y `users/{uid}` si hay Auth activo y suscribe vía `onSnapshot`.
+3. **Invitaciones de segundo padre (`invites/{inviteCode}`):**
+   - `loadFamilyInvites()`: consulta invitaciones creadas por el propietario para `cloudFamilyId`.
+   - `createFamilyInvite({ email, role })`: solo propietario en Modo Padres; crea `invites/{code}` (`KIDS-XXXXXX`, expiración 7 días, correo en minúsculas, estado `'pending'`).
+   - `revokeFamilyInvite(code)`: solo propietario en Modo Padres; actualiza `{ status: 'revoked' }`.
+   - `acceptFamilyInvite(rawCode)`: verifica coincidencia de correo y vigencia; ejecuta `writeBatch` atómico **sin pre-leer `families/{familyId}`** actualizando `families/{familyId}` (`arrayUnion(uid)` en `family.memberUids`, `family.lastAcceptedInviteCode`, `arrayUnion(newTutorEntry)` en `tutors`), `invites/{code}` (`status: 'accepted'`, `acceptedByUid`, `acceptedAt`) y `users/{uid}`.
+   - Detección automática de `?invite=CODE` en URL persistida en `sessionStorage` (`kidstaskapp_pending_invite_v1`).
+4. **Política de sincronización en tiempo real (`onSnapshot` + `setDoc`):**
+   - Serialización determinística mediante `canonicalStringify` (claves ordenadas recursivamente) para evitar falsos ecos por orden de claves de Firestore.
+   - Guardas `snap.metadata.hasPendingWrites`, `isDirtyRef` y `pendingWritesRef` para impedir que *snapshots* anteriores sobrescriban cambios locales pendientes o cancelen el guardado (`debounce` 150 ms).
+   - Validación `data.family.id === cloudFamilyId` antes de escribir y notificación visible vía `showToast` con `err.code` si Firestore rechaza una escritura.

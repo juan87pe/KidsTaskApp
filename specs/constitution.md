@@ -1,8 +1,8 @@
 # Constitución del Sistema: KidsTaskApp
 
-> **Versión:** 1.1.0  
+> **Versión:** 2.0.0  
 > **Metodología SDD:** Spec-Anchored (Especificación Anclada y Sincronización Continua)  
-> **Última Actualización:** 2026-11-14  
+> **Última Actualización:** 2026-12-29  
 
 ---
 
@@ -12,11 +12,11 @@
 En los hogares con niños de 5 a 14 años, la gestión diaria de hábitos y responsabilidades suele generar fricción constante: listas en papel que se pierden, discusiones sobre si una tarea se aprobó o no, y falta de trazabilidad cuando los padres olvidan validar una jornada antes de dormir.
 
 ### Propósito y Misión
-**KidsTaskApp** es una aplicación web progresiva (PWA Local-First en v1.0) diseñada para fomentar la autonomía, responsabilidad y hábitos positivos en los niños mediante gamificación clara, combinada con un panel parental auditable y con corrección retroactiva justa.
+**KidsTaskApp** es una aplicación web progresiva (PWA v2.0 con sincronización en la nube) diseñada para fomentar la autonomía, responsabilidad y hábitos positivos en los niños mediante gamificación clara, combinada con un panel parental auditable y con corrección retroactiva justa.
 
-### Metas y No-Metas (v1.0)
-- **Metas:** Operación 100% offline en dispositivo compartido (`localStorage` + Service Worker), separación UX de roles mediante PIN parental, ledger auditable de puntos y corrección retroactiva que proteja la motivación infantil.
-- **No-Metas (v1.0):** Sincronización multi-dispositivo en la nube (diferida a **Hoja de Ruta v2.0** con Firestore), pasarelas de pago con dinero real, asistentes de voz externos o mensajería abierta.
+### Metas y No-Metas (v2.0)
+- **Metas:** Autenticación multidispositivo para padres con cuenta de Google (Firebase Auth), sincronización en tiempo real del hogar mediante Cloud Firestore (plan gratuito Spark), invitación de segundo padre/tutor por correo verificado, onboarding inicial limpio (tareas y plantillas vacías), caché/respaldo local (`localStorage` + Service Worker propio), separación UX de roles mediante PIN parental de 4 dígitos, ledger auditable de puntos y corrección retroactiva justa.
+- **No-Metas (v2.0 actual):** Cuentas de Google individuales para niños con RBAC separado en servidor, recuperación biométrica WebAuthn activa en UI (diferida), pasarelas de pago con dinero real, asistentes de voz externos o mensajería abierta.
 
 ---
 
@@ -68,7 +68,10 @@ El proyecto opera bajo el paradigma **Spec-Anchored**:
 ## 4. Límites de Alcance (In Scope vs. Out of Scope)
 
 ### ✅ Dentro del Alcance (In Scope):
-- Selector de perfil familiar con acceso por PIN para padres y acceso directo para niños.
+- Inicio de sesión con cuenta de Google (Firebase Auth) y sincronización multidispositivo en tiempo real (Cloud Firestore, plan Spark).
+- Invitación de segundo padre/tutor por correo de Google verificado y código/enlace único (`invites/{inviteCode}`).
+- Onboarding inicial limpio con tareas, rutinas y premios vacíos (más alternativa local en dispositivo sin claves cloud).
+- Selector de perfil familiar con acceso por PIN (solo PIN habilitado actualmente) para padres y acceso directo para niños.
 - Dashboard parental 360° con métricas del día y accesos rápidos (1-tap).
 - Ficha de control diario por hijo con reordenamiento secuencial interactivo y notas explicativas desplegables.
 - Centro de aprobaciones dedicado para tareas enviadas y canjes de premios pendientes.
@@ -79,16 +82,17 @@ El proyecto opera bajo el paradigma **Spec-Anchored**:
 - Calendario infantil gamificado de logros (solo lectura).
 - Gestión multi-tutor y multi-hijo con configuración de reglas de puntos (acumulativo, diario, semanal).
 
-### ❌ Fuera del Alcance (Out of Scope para v1.0):
-- Sincronización multi-dispositivo en la nube / Firestore (planificada para **v2.0**).
+### ❌ Fuera del Alcance (Out of Scope para v2.0 actual):
+- Cuentas de Google individuales para niños con roles separados en servidor.
+- Recuperación biométrica WebAuthn activa en UI (diferida temporalmente).
 - Integración con pasarelas de pago bancarias o dinero real.
 - Conexión con asistentes de voz externos (Alexa/Google Home).
 - Chat de mensajería instantánea abierta entre dispositivos.
 
 ---
 
-## 5. Arquitectura Propuesta, Alternativas y Límites (v1.0)
+## 5. Arquitectura Propuesta, Alternativas y Límites (v2.0)
 
-- **Arquitectura v1.0:** SPA React + Vite con estado en `AppContext`, persistencia inmediata en `localStorage` y soporte PWA Offline mediante Service Worker (`vite-plugin-pwa`).
-- **Alternativa Descartada para v1.0:** Backend Firestore en tiempo real (añade complejidad de cuentas, reglas de red y latencia innecesarias para un hogar con dispositivo compartido en v1.0).
-- **Límite de Confianza:** En v1.0 (sin servidor), la barrera PIN + WebAuthn protege el dispositivo compartido frente a manipulación casual desde la UI; la seguridad criptográfica resistente a inspección de DevTools corresponde a v2.0 con backend.
+- **Arquitectura v2.0:** SPA/PWA React + Vite desplegada en Vercel (plan Hobby) con estado en `AppContext`, autenticación Google con Firebase Auth, persistencia y sincronización en tiempo real en Cloud Firestore (plan Spark, documento `families/{familyId}`, mapeo `users/{uid}` e invitaciones `invites/{inviteCode}`), caché local en `localStorage` y Service Worker propio (`public/sw.js` `kidstaskapp-v3`).
+- **Límite de Confianza:** La autenticación Google y `firestore.rules` protegen el acceso a los datos del hogar en la nube entre familias (`memberUids`, `ownerUid` inmutable y correo verificado en invitaciones). Dentro del dispositivo ya autenticado, la barrera PIN de 4 dígitos protege el panel parental frente al uso infantil en UI (la validación del PIN sigue ocurriendo en cliente).
+- **Nota de Escalabilidad:** Actualmente la familia se guarda en un solo documento Firestore (límite de 1 MiB); para uso familiar normal es suficiente a largo plazo. La migración de `transactions` y `calendarHistory` a subcolecciones queda como mejora futura.
